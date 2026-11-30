@@ -183,23 +183,23 @@ my $dir = tempdir('/tmp/plrtest_XXXX');
 }
 
 {
-	# 系の予約属性 bgColor（ノードの塗りの色 #RRGGBB）・shape（ノードの形 rect・round・ellipse）：セマンティックエディタが
+	# 系の予約属性 bgColor（ノードの塗りの色 #RRGGBB）・shape（ノードの形 rect・round・stadium）：セマンティックエディタが
 	# クラスのノードを描く形（plrDart の決め d215）。宣言が無くても文字列のまま書き、宣言はしない
 	run_command('cto.pl', <<~'EOD', $dir, 'plrTest_node_style');
 	"]O DG ja:議論;DG",\オントロジー,,,
 	Issue ja:論点;Issue,| bgColor,#FFE0B2,
-	,| shape,ellipse,
+	,| shape,stadium,
 	EOD
 	my $p = json_file_to_perl("$dir/plrTest_node_style.jsonld");
 	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
-	is_deeply([$d{'#Issue'}->{'#bgColor'}, $d{'#Issue'}->{'#shape'}], ['#FFE0B2', 'ellipse'], 'bgColor and shape on a class');
+	is_deeply([$d{'#Issue'}->{'#bgColor'}, $d{'#Issue'}->{'#shape'}], ['#FFE0B2', 'stadium'], 'bgColor and shape on a class');
 	ok(!exists($d{'#bgColor'}) && !exists($d{'#shape'}), 'bgColor and shape are not declared');
 }
 
 # bgColor・shape の値の形が違う、属性に書くと、エラー（出力を作らない）
 foreach my $case (
 	['plrTest_bgcolor_bad', "Issue,| bgColor,orange,\n", 'bgColor not #RRGGBB', qr/`\| bgColor' at line 2 must be #RRGGBB/],
-	['plrTest_shape_bad', "Issue,| shape,circle,\n", 'shape not rect, round or ellipse', qr/`\| shape' at line 2 must be rect, round or ellipse/],
+	['plrTest_shape_bad', "Issue,| shape,ellipse,\n", 'shape not rect, round or stadium', qr/`\| shape' at line 2 must be rect, round or stadium/],
 	['plrTest_shape_on_property', "Issue,note,string,| shape,rect,\n", 'shape on a property', qr/class-level property `\| shape' on a property/],
 ) {
 	my ($prefix, $row, $name, $text) = @$case;
