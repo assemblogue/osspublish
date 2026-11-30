@@ -583,15 +583,16 @@ sub reservedPropertyValue {
 
 # 属性 [$id]（# を外したもの）が、属性指定の欄の属性か——表で定義していれば、定義域が属性指定（#ONTO4）かその下位。
 # 表で定義していなければ、系の属性指定の欄の属性（集まりの種類 onto34。Ontology.xlsx の ONTO4 の欄）
-my %systemSpecLevelProperties = ('onto34' => 1);
 sub isSpecLevelProperty {
 	my ($id) = @_;
+	# 系の属性指定の欄の属性（この sub の中に置く：ファイルの my は、上の本体が呼ぶときにはまだ空）
+	my @systemSpecLevelProperties = ("onto34");
 	my $p = $typeMap{"#$id"};
 	if ($p && $p->{'@type'} ne "Class") {
 		my $domain = $p->{'domain'};
 		return (defined($domain) && !ref($domain) && isSubClassOrSelf($domain, "#ONTO4"));
 	}
-	return $systemSpecLevelProperties{$id};
+	return scalar(grep { $_ eq $id } @systemSpecLevelProperties);
 }
 
 # 属性 [$id]（# を外したもの）が、表で定義されているか。クラスの ID は属性ではない
