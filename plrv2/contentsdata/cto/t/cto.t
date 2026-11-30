@@ -4,7 +4,7 @@ use IPC::Open2;
 use POSIX ':sys_wait_h';
 use File::Temp qw/tempdir/;
 use JSON::Parse 'json_file_to_perl';
-use Test::More tests => 73;
+use Test::More tests => 75;
 
 sub run_command {
 	my $command = shift;
@@ -432,6 +432,20 @@ like(errorText('plrTest_meta_on_class'), qr/property-level property `\| onto34' 
 	my ($r) = grep { ref($_) eq 'HASH' && ($_->{'@type'} // '') eq 'Restriction' } @{$d{'#Workplace'}->{'subClassOf'} || []};
 	is_deeply($r->{'#onto34'}, {'@id' => '#_onto341'}, 'system onto34 in a class: on the class\'s restriction');
 	ok(!exists($d{'#order'}->{'#onto34'}), 'system onto34 in a class: not on the property declaration');
+}
+
+{
+	# 同じ行で値域のクラスの後に書いた onto34 も、値域のクラスではなく、その行の属性の Restriction に書く。表が onto34 を
+	# 定義域なしで書いていても（WorkPlace.xlsx の subPropertyOf だけの行）、系の onto34 として扱う
+	run_command('cto.pl',
+		"\"]O W ja:作業場;W\",\\オントロジー,,,\nWorkplace,rule ja:規則;rule,Event,| onto34,_onto340,\nretrieve,,,,\n,onto34,,,\n",
+		$dir, 'plrTest_onto34_after_class_range');
+	my $p = json_file_to_perl("$dir/plrTest_onto34_after_class_range.jsonld");
+	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
+	my ($r) = grep { ref($_) eq 'HASH' && ($_->{'@type'} // '') eq 'Restriction' && $_->{'onProperty'} eq '#rule' }
+		@{$d{'#Workplace'}->{'subClassOf'} || []};
+	is_deeply($r->{'#onto34'}, {'@id' => '#_onto340'}, 'onto34 after a class range: on the row property\'s restriction');
+	ok(!grep({ exists($_->{'#onto34'}) } values %d), 'onto34 after a class range: not on the range class nor on a declaration');
 }
 
 {

@@ -187,6 +187,11 @@ sub extract {
 	# カラムを1つ読むたびに、そのカラムで読んだクラスか属性（$res）にする（下の
 	# "$decl = $res"）ので、クラス・属性を読む分岐ごとに書かなくてよい
 	my $decl;
+	# この行で直近の属性（値域のクラスを読んだ後も変わらない）。属性指定の欄の属性（onto34）は、値域のクラスの後に書いても
+	# この属性に書く（resolveClassPropertyValues）
+	my $declProp;
+	# その属性を読んだときのクラス（属性指定の限定を持つクラス。値域のクラスを読むと $cls は変わる）
+	my $declPropOwner;
 	# "| 属性" カラムの直後のカラム番号と、その属性
 	my $valueCol = -1, $valueProp = "";
 	# 前の行から引き継いだ "| 属性" カラムの直後のカラム番号
@@ -213,7 +218,7 @@ sub extract {
 			# "| 属性" の右隣のカラム：直近のクラスか属性の、その属性の値（"0" も値）
 			die("Error: no value for `| $valueProp' at line $lc\n")
 				unless (defined($_) && $_ ne '');
-			push(@classValues, [$decl, $valueProp, $_, $lc, $cls]);
+			push(@classValues, [$decl, $valueProp, $_, $lc, $cls, $declProp, $declPropOwner]);
 			$valueCol = -1;
 			next;
 		}
@@ -324,6 +329,10 @@ sub extract {
 			# このカラムで読んだクラスか属性（組込みのクラス・値域のクラスも）が、続く
 			# "| 属性" の値を書く宣言になる。コメント・予約語（値域の型）・tooltip のカラムでは変わらない
 			$decl = $res if (ref($res) eq 'HASH' && defined($res->{'@id'}));
+			if (ref($res) eq 'HASH' && defined($res->{'@id'}) && !isClassDeclaration($res)) {
+				$declProp = $res;
+				$declPropOwner = $cls;
+			}
 
 			# print Dumper %typeMap;
 		}
@@ -468,8 +477,13 @@ sub resolveClassPropertyValues {
 		# 属性指定の欄の属性（集まりの種類 onto34：isSpecLevelProperty）を、クラスの欄の中の属性の行に書いたら、属性の宣言では
 		# なく、そのクラスのその属性の限定（Restriction）に書く（plrDart：橋田さんの決め 2026-11-30。集まりの種類はクラスの
 		# 属性指定ごと——同じ属性でも、クラスによって列・集合・多重集合が違ってよい）。値は選択肢の ID（{"@id": "#_onto340"}）
+		# 同じ行で値域のクラスの後に書いたもの（"onto7)0,Event,| onto34,_onto340"）も、その行の属性（$cv->[5]）に書く——
+		# 属性指定の欄の属性はクラスには書けないので、直近の宣言が値域のクラスでも、その行の属性を指す
+		my $owner = $cv->[4];
+		if (isSpecLevelProperty($propId) && isClassDeclaration($cls) && $cv->[5]) {
+			($cls, $owner) = ($cv->[5], $cv->[6]);
+		}
 		if (isSpecLevelProperty($propId) && !isClassDeclaration($cls)) {
-			my $owner = $cv->[4];
 			die("Error: `| $propId' on property `$cls->{'@id'}' outside a class at line $line\n")
 				unless ($owner && isClassDeclaration($owner));
 			my ($r) = grep {
@@ -590,7 +604,8 @@ sub isSpecLevelProperty {
 	my $p = $typeMap{"#$id"};
 	if ($p && $p->{'@type'} ne "Class") {
 		my $domain = $p->{'domain'};
-		return (defined($domain) && !ref($domain) && isSubClassOrSelf($domain, "#ONTO4"));
+		# 定義域を書いていなければ（WorkPlace.xlsx が onto34 を subPropertyOf だけのために書く行など）、系の一覧で決める
+		return isSubClassOrSelf($domain, "#ONTO4") if (defined($domain) && !ref($domain));
 	}
 	return scalar(grep { $_ eq $id } @systemSpecLevelProperties);
 }
