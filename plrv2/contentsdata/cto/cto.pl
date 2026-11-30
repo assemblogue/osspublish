@@ -100,11 +100,12 @@ sub checkReservedWord {
 # 系の予約属性のチェック（クラスの "| 属性" で値を書けるメタ属性）。シートに宣言が
 # 無くても書く（予約クラスと同じく、宣言は系の側にある）。builtInFunction は文字列、
 # linkPath は属性の道（resolveLinkPath。plrDart の追記R971）、aiPrompt は言語ごとの文字列
-# （langValueOf。plrDart の追記d60）
+# （langValueOf。plrDart の追記d60）、bgColor（ノードの塗りの色 #RRGGBB）・shape（ノードの形 rect・round・ellipse）は
+# 文字列（セマンティックエディタがクラスのノードを描く形。plrDart の決め d215）
 sub isReservedProperty {
     my ($id) = @_;
     # 予約属性
-    my @rsvprop = ("builtInFunction", "linkPath", "aiPrompt");
+    my @rsvprop = ("builtInFunction", "linkPath", "aiPrompt", "bgColor", "shape");
 
     return scalar(grep { $_ eq $id } @rsvprop);
 }
@@ -560,6 +561,14 @@ sub isSubClassOrSelf {
 sub reservedPropertyValue {
 	my ($propId, $val, $line) = @_;
 	return resolveLinkPath($val, $line) if ($propId eq "linkPath");
+	if ($propId eq "bgColor") {
+		die("Error: `| bgColor' at line $line must be #RRGGBB (got `$val')\n")
+			unless ($val =~ /^#[0-9A-Fa-f]{6}$/);
+	}
+	if ($propId eq "shape") {
+		die("Error: `| shape' at line $line must be rect, round or ellipse (got `$val')\n")
+			unless ($val =~ /^(rect|round|ellipse)$/);
+	}
 	return $val;
 }
 
