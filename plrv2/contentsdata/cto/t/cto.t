@@ -4,7 +4,7 @@ use IPC::Open2;
 use POSIX ':sys_wait_h';
 use File::Temp qw/tempdir/;
 use JSON::Parse 'json_file_to_perl';
-use Test::More tests => 68;
+use Test::More tests => 75;
 
 sub run_command {
 	my $command = shift;
@@ -307,9 +307,9 @@ foreach my $case (
 # "| 属性" の属性が表に無いとき（系の onto34 など。osspublish #9 の (b)、橋田さんの決め 2026-11-24）：
 # ほかの名前と同じく、ラベルの無い属性として知らせて書く。値の綴りがクラスの名前の形なら ID、ほかは文字列
 {
-	# "| 属性" は、この行で直近のクラスか属性の宣言に書く（plrDart の追記R979——
-	# 属性の集まりの種類 onto34 を属性に書く）。前の行から引き継いだ属性のカラムの
-	# 後にも書ける
+	# "| 属性" は、この行で直近のクラスか属性の宣言に書く（plrDart の追記R979）。前の行から引き継いだ属性のカラムの
+	# 後にも書ける。ただし属性指定の欄の属性（集まりの種類 onto34）は、クラスの欄の中なら、そのクラスのその属性の
+	# Restriction に書く（plrDart の決め d217。上の試験）。系の onto34 は表に無くても知らせない
 	run_command('cto.pl', <<~'EOD', $dir, 'plrTest_property_value');
 	"]O W ja:作業場;W",\オントロジー,,,
 	"Workplace ja:作業場;Workplace","rule ja:規則;rule","Rule ja:規則;Rule",,
@@ -319,14 +319,16 @@ foreach my $case (
 	EOD
 	my $p = json_file_to_perl("$dir/plrTest_property_value.jsonld");
 	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
-	is_deeply([$d{'#order'}->{'#onto34'}, $d{'#count'}->{'#onto34'}],
+	my %onto34 = map { ($_->{'onProperty'} => $_->{'#onto34'}) }
+		grep { ref($_) eq 'HASH' && ($_->{'@type'} // '') eq 'Restriction' } @{$d{'#Workplace'}->{'subClassOf'} || []};
+	is_deeply([$onto34{'#order'}, $onto34{'#count'}],
 						[{'@id' => '#_onto340'}, {'@id' => '#_onto342'}],
-						'property value on a property (same row, after the range)');
+						'onto34 on a property in a class (same row, after the range): on the restriction');
 	ok(!exists($d{'#Workplace'}->{'#onto34'}) && !exists($d{'#Rule'}->{'#onto34'}),
 		 'property value is not written to the class');
 	is($d{'#note'}->{'#memo'}, 'plain text', 'a value not in the form of a class name is a string');
 	my $err = errorText('plrTest_property_value');
-	like($err, qr/Warning: property `onto34' .*has no label/, 'a property not in the sheet is warned');
+	unlike($err, qr/Warning: property `onto34' .*has no label/, 'the system onto34 is not warned');
 	like($err, qr/Warning: class `_onto340' .*has no label/, 'a value not in the sheet is warned');
 }
 
@@ -339,7 +341,9 @@ foreach my $case (
 	EOD
 	my $p = json_file_to_perl("$dir/plrTest_property_value_carried.jsonld");
 	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
-	is_deeply($d{'#rule'}->{'#onto34'}, {'@id' => '#_onto340'}, 'property value after a carried property column');
+	my ($r) = grep { ref($_) eq 'HASH' && ($_->{'@type'} // '') eq 'Restriction' && $_->{'onProperty'} eq '#rule' }
+		@{$d{'#Workplace'}->{'subClassOf'} || []};
+	is_deeply($r->{'#onto34'}, {'@id' => '#_onto340'}, 'onto34 after a carried property column: on the restriction');
 	ok(!exists($d{'#Rule'}->{'#onto34'}), 'carried: not written to the range class');
 }
 
@@ -398,6 +402,51 @@ like(errorText('plrTest_meta_on_class'), qr/property-level property `\| onto34' 
 	my $p = json_file_to_perl("$dir/plrTest_meta_on_property_ok.jsonld");
 	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
 	is_deeply($d{'#order'}->{'#onto34'}, {'@id' => '#_onto340'}, 'property-level property on a property');
+}
+
+{
+	# 属性指定の欄の属性（定義域が ONTO4 の onto34：集まりの種類）を、クラスの欄の中の属性の行に書くと、属性の宣言では
+	# なく、そのクラスのその属性の Restriction に書く（plrDart の決め d217）。同じ属性でもクラスごとに違ってよい
+	run_command('cto.pl',
+		"\"]O W ja:作業場;W\",\\オントロジー,,,\nONTO4,onto34(1,_onto340,,\n,,_onto342,,\nWorkplace,order,| onto34,_onto340,\nShop,order,| onto34,_onto342,\n",
+		$dir, 'plrTest_onto34_restriction');
+	my $p = json_file_to_perl("$dir/plrTest_onto34_restriction.jsonld");
+	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
+	my $restriction = sub {
+		my ($c) = @_;
+		my ($r) = grep { ref($_) eq 'HASH' && ($_->{'@type'} // '') eq 'Restriction' && $_->{'onProperty'} eq '#order' }
+			@{$d{$c}->{'subClassOf'} || []};
+		return $r;
+	};
+	is_deeply($restriction->('#Workplace')->{'#onto34'}, {'@id' => '#_onto340'}, 'onto34 in a class: on the class\'s restriction');
+	is_deeply($restriction->('#Shop')->{'#onto34'}, {'@id' => '#_onto342'}, 'onto34 in a class: another class has its own value');
+	ok(!exists($d{'#order'}->{'#onto34'}), 'onto34 in a class: not on the property declaration');
+}
+
+{
+	# 表で定義していない onto34（業務の表は系の宣言に頼る）も、同じく Restriction に書く
+	run_command('cto.pl',
+		"\"]O W ja:作業場;W\",\\オントロジー,,,\nWorkplace,order,| onto34,_onto341,\n",
+		$dir, 'plrTest_onto34_restriction_system');
+	my $p = json_file_to_perl("$dir/plrTest_onto34_restriction_system.jsonld");
+	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
+	my ($r) = grep { ref($_) eq 'HASH' && ($_->{'@type'} // '') eq 'Restriction' } @{$d{'#Workplace'}->{'subClassOf'} || []};
+	is_deeply($r->{'#onto34'}, {'@id' => '#_onto341'}, 'system onto34 in a class: on the class\'s restriction');
+	ok(!exists($d{'#order'}->{'#onto34'}), 'system onto34 in a class: not on the property declaration');
+}
+
+{
+	# 同じ行で値域のクラスの後に書いた onto34 も、値域のクラスではなく、その行の属性の Restriction に書く。表が onto34 を
+	# 定義域なしで書いていても（WorkPlace.xlsx の subPropertyOf だけの行）、系の onto34 として扱う
+	run_command('cto.pl',
+		"\"]O W ja:作業場;W\",\\オントロジー,,,\nWorkplace,rule ja:規則;rule,Event,| onto34,_onto340,\nretrieve,,,,\n,onto34,,,\n",
+		$dir, 'plrTest_onto34_after_class_range');
+	my $p = json_file_to_perl("$dir/plrTest_onto34_after_class_range.jsonld");
+	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
+	my ($r) = grep { ref($_) eq 'HASH' && ($_->{'@type'} // '') eq 'Restriction' && $_->{'onProperty'} eq '#rule' }
+		@{$d{'#Workplace'}->{'subClassOf'} || []};
+	is_deeply($r->{'#onto34'}, {'@id' => '#_onto340'}, 'onto34 after a class range: on the row property\'s restriction');
+	ok(!grep({ exists($_->{'#onto34'}) } values %d), 'onto34 after a class range: not on the range class nor on a declaration');
 }
 
 {
