@@ -101,11 +101,12 @@ sub checkReservedWord {
 # 無くても書く（予約クラスと同じく、宣言は系の側にある）。builtInFunction は文字列、
 # linkPath は属性の道（resolveLinkPath。plrDart の追記R971）、aiPrompt は言語ごとの文字列
 # （langValueOf。plrDart の追記d60）、bgColor（ノードの塗りの色 #RRGGBB）・shape（ノードの形 rect・round・ellipse）は
-# 文字列（セマンティックエディタがクラスのノードを描く形。plrDart の決め d215）
+# 文字列（セマンティックエディタがクラスのノードを描く形。plrDart の決め d215）、externalSource は
+# 文字列（その型を検索する外の問い合わせ先の名前。接続の情報は知識グラフに置かない。plrDart の追記d199）
 sub isReservedProperty {
     my ($id) = @_;
     # 予約属性
-    my @rsvprop = ("builtInFunction", "linkPath", "aiPrompt", "bgColor", "shape");
+    my @rsvprop = ("builtInFunction", "linkPath", "aiPrompt", "bgColor", "shape", "externalSource");
 
     return scalar(grep { $_ eq $id } @rsvprop);
 }

@@ -4,7 +4,7 @@ use IPC::Open2;
 use POSIX ':sys_wait_h';
 use File::Temp qw/tempdir/;
 use JSON::Parse 'json_file_to_perl';
-use Test::More tests => 76;
+use Test::More tests => 79;
 
 sub run_command {
 	my $command = shift;
@@ -195,6 +195,22 @@ my $dir = tempdir('/tmp/plrtest_XXXX');
 	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
 	is_deeply([$d{'#Issue'}->{'#bgColor'}, $d{'#Issue'}->{'#shape'}], ['#FFE0B2', 'ellipse'], 'bgColor and shape on a class');
 	ok(!exists($d{'#bgColor'}) && !exists($d{'#shape'}), 'bgColor and shape are not declared');
+}
+
+{
+	# 系の予約属性 externalSource（その型を検索する外の問い合わせ先の名前：plrDart の追記d199）。宣言が無くても
+	# 文字列のまま書き、宣言はしない（宣言は系のメタオントロジーの ONTO1 にある）
+	run_command('cto.pl', <<~'EOD', $dir, 'plrTest_external_source');
+	"]O KB ja:購買;KB",\オントロジー,,,
+	CatalogItem ja:商品;catalog item,itemName(1 ja:商品名;item name,string,
+	,| externalSource,kobuyCatalog,
+	EOD
+	my $p = json_file_to_perl("$dir/plrTest_external_source.jsonld");
+	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
+	is($d{'#CatalogItem'}->{'#externalSource'}, 'kobuyCatalog', 'externalSource on a class');
+	ok(!exists($d{'#externalSource'}), 'externalSource is not declared');
+	unlike(errorText('plrTest_external_source'), qr/`externalSource' .*has no label/,
+		'externalSource: a reserved property is not warned as a property without a label');
 }
 
 # bgColor・shape の値の形が違う、属性に書くと、エラー（出力を作らない）
