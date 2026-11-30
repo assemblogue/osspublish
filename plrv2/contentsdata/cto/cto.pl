@@ -213,7 +213,7 @@ sub extract {
 			# "| 属性" の右隣のカラム：直近のクラスか属性の、その属性の値（"0" も値）
 			die("Error: no value for `| $valueProp' at line $lc\n")
 				unless (defined($_) && $_ ne '');
-			push(@classValues, [$decl, $valueProp, $_, $lc]);
+			push(@classValues, [$decl, $valueProp, $_, $lc, $cls]);
 			$valueCol = -1;
 			next;
 		}
@@ -465,6 +465,24 @@ sub resolveClassPropertyValues {
 			next;
 		}
 
+		# 属性指定の欄の属性（集まりの種類 onto34：isSpecLevelProperty）を、クラスの欄の中の属性の行に書いたら、属性の宣言では
+		# なく、そのクラスのその属性の限定（Restriction）に書く（plrDart：橋田さんの決め 2026-11-30。集まりの種類はクラスの
+		# 属性指定ごと——同じ属性でも、クラスによって列・集合・多重集合が違ってよい）。値は選択肢の ID（{"@id": "#_onto340"}）
+		if (isSpecLevelProperty($propId) && !isClassDeclaration($cls)) {
+			my $owner = $cv->[4];
+			die("Error: `| $propId' on property `$cls->{'@id'}' outside a class at line $line\n")
+				unless ($owner && isClassDeclaration($owner));
+			my ($r) = grep {
+				ref($_) eq 'HASH' && ($_->{'@type'} // '') eq 'Restriction' && $_->{'onProperty'} eq $cls->{'@id'}
+			} @{$owner->{'subClassOf'} || []};
+			die("Error: `| $propId' at line $line: class `$owner->{'@id'}' has no restriction on `$cls->{'@id'}'\n")
+				unless ($r);
+			(my $id = $val) =~ s/^#//;
+			noteNameWritten('class', $id, $line);
+			$r->{"#$propId"} = { '@id' => "#$id" };
+			next;
+		}
+
 		if (isReservedProperty($propId) && !isDefinedProperty($propId)) {
 			die("Error: class-level property `| $propId' on a property at line $line\n")
 				unless (isClassDeclaration($cls));
@@ -561,6 +579,19 @@ sub reservedPropertyValue {
 	my ($propId, $val, $line) = @_;
 	return resolveLinkPath($val, $line) if ($propId eq "linkPath");
 	return $val;
+}
+
+# 属性 [$id]（# を外したもの）が、属性指定の欄の属性か——表で定義していれば、定義域が属性指定（#ONTO4）かその下位。
+# 表で定義していなければ、系の属性指定の欄の属性（集まりの種類 onto34。Ontology.xlsx の ONTO4 の欄）
+my %systemSpecLevelProperties = ('onto34' => 1);
+sub isSpecLevelProperty {
+	my ($id) = @_;
+	my $p = $typeMap{"#$id"};
+	if ($p && $p->{'@type'} ne "Class") {
+		my $domain = $p->{'domain'};
+		return (defined($domain) && !ref($domain) && isSubClassOrSelf($domain, "#ONTO4"));
+	}
+	return $systemSpecLevelProperties{$id};
 }
 
 # 属性 [$id]（# を外したもの）が、表で定義されているか。クラスの ID は属性ではない
