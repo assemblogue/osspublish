@@ -4,7 +4,7 @@ use IPC::Open2;
 use POSIX ':sys_wait_h';
 use File::Temp qw/tempdir/;
 use JSON::Parse 'json_file_to_perl';
-use Test::More tests => 79;
+use Test::More tests => 87;
 
 sub run_command {
 	my $command = shift;
@@ -256,6 +256,14 @@ sub errorText {
 	local $/;
 	return <$f>;
 }
+# クラス [$cls]（宣言）の、属性 [$prop] の Restriction（無ければ undef）
+sub restrictionOf {
+	my ($cls, $prop) = @_;
+	foreach my $r (@{$cls->{'subClassOf'} || []}) {
+		return $r if (ref($r) eq 'HASH' && ($r->{'onProperty'} // '') eq $prop);
+	}
+	return undef;
+}
 # - だけの歩みは「- の後に属性が無い」
 run_command('cto.pl',
 	"\"]O DG ja:議論;DG\",\\オントロジー,,,\nIssue,conjSubIssue,Issue,,\nGraphRelation,,,,\n,Dash,| linkPath,conjSubIssue -,\n",
@@ -349,9 +357,10 @@ foreach my $case (
 # "| 属性" の属性が表に無いとき（系の onto34 など。osspublish #9 の (b)、橋田さんの決め 2026-11-24）：
 # ほかの名前と同じく、ラベルの無い属性として知らせて書く。値の綴りがクラスの名前の形なら ID、ほかは文字列
 {
-	# "| 属性" は、この行で直近のクラスか属性の宣言に書く（plrDart の追記R979——
-	# 属性の集まりの種類 onto34 を属性に書く）。前の行から引き継いだ属性のカラムの
-	# 後にも書ける
+	# "| 属性" は、この行で直近のクラスか属性の宣言に書く。前の行から引き継いだ属性のカラムの
+	# 後にも書ける。ただし属性指定の属性（集まりの種類 onto34）は、属性の宣言でなく、その行で
+	# その属性を持つクラスの、その属性の Restriction に書く（plrDart の追記d217：集まりの種類は
+	# クラスの属性指定ごと。R979 の「属性に書く」を改めた）
 	run_command('cto.pl', <<~'EOD', $dir, 'plrTest_property_value');
 	"]O W ja:作業場;W",\オントロジー,,,
 	"Workplace ja:作業場;Workplace","rule ja:規則;rule","Rule ja:規則;Rule",,
@@ -361,9 +370,14 @@ foreach my $case (
 	EOD
 	my $p = json_file_to_perl("$dir/plrTest_property_value.jsonld");
 	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
-	is_deeply([$d{'#order'}->{'#onto34'}, $d{'#count'}->{'#onto34'}],
+	is_deeply([restrictionOf($d{'#Workplace'}, '#order')->{'#onto34'},
+						 restrictionOf($d{'#Workplace'}, '#count')->{'#onto34'}],
 						[{'@id' => '#_onto340'}, {'@id' => '#_onto342'}],
-						'property value on a property (same row, after the range)');
+						'onto34 on a property (same row, after the range): written to the restriction of the class');
+	ok(!exists($d{'#order'}->{'#onto34'}) && !exists($d{'#count'}->{'#onto34'}),
+		 'onto34 is not written to the property');
+	is(restrictionOf($d{'#Workplace'}, '#count')->{'maxCardinality'}, 1,
+		 'onto34 is written to the same restriction as the cardinality');
 	ok(!exists($d{'#Workplace'}->{'#onto34'}) && !exists($d{'#Rule'}->{'#onto34'}),
 		 'property value is not written to the class');
 	is($d{'#note'}->{'#memo'}, 'plain text', 'a value not in the form of a class name is a string');
@@ -381,7 +395,9 @@ foreach my $case (
 	EOD
 	my $p = json_file_to_perl("$dir/plrTest_property_value_carried.jsonld");
 	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
-	is_deeply($d{'#rule'}->{'#onto34'}, {'@id' => '#_onto340'}, 'property value after a carried property column');
+	is_deeply(restrictionOf($d{'#Workplace'}, '#rule')->{'#onto34'}, {'@id' => '#_onto340'},
+						'onto34 after a carried property column: written to the restriction of the carried class');
+	ok(!exists($d{'#rule'}->{'#onto34'}), 'carried: not written to the property');
 	ok(!exists($d{'#Rule'}->{'#onto34'}), 'carried: not written to the range class');
 }
 
@@ -418,7 +434,8 @@ foreach my $case (
 	['plrTest_value_not_option', ",,| kind,Rule,\n", 'value outside the selector'],
 	['plrTest_property_value_reserved', ",count(1,integer,| builtInFunction,equal,\n", 'class-level property on a property'],
 	['plrTest_property_value_class', ",,| Rule,abc,\n", 'class in "| property"'],
-	['plrTest_meta_on_class', "Other,| onto34,_onto340,\n", 'property-level property on a class'],
+	['plrTest_meta_on_class', "Other,| onto34,_onto340,\n", 'onto34 (per class restriction) on a class'],
+	['plrTest_meta_no_class', "order,| onto34,_onto340,\n", 'onto34 on a property without a class'],
 	['plrTest_meta_on_property', ",count(1,integer,| abstract,true,\n", 'class-level property on a property (by its domain)'],
 ) {
 	my ($prefix, $row, $name) = @$case;
@@ -430,16 +447,42 @@ foreach my $case (
 }
 like(errorText('plrTest_value_not_option'), qr/`Rule' is not in the range/, 'error text: value outside the selector');
 like(errorText('plrTest_property_value_class'), qr/class `Rule' in `\| Rule'/, 'error text: class in "| property"');
-like(errorText('plrTest_meta_on_class'), qr/property-level property `\| onto34' on a class/, 'error text: property-level property on a class');
+like(errorText('plrTest_meta_on_class'), qr/`\| onto34' must be written under a property of a class at line 8/,
+	'error text: onto34 on a class');
+like(errorText('plrTest_meta_no_class'), qr/`\| onto34' must be written under a property of a class at line 8/,
+	'error text: onto34 on a property without a class');
 
 {
-	# 定義域が属性の集まり（ONTO3）の属性は、属性に書ける（Ontology.xlsx の onto34 の形）
+	# 表で定義した属性指定の属性（定義域が ONTO4：Ontology.xlsx の onto34 の形。d217）も、クラスの Restriction に書く
 	run_command('cto.pl',
-		"\"]O W ja:作業場;W\",\\オントロジー,,,\nONTO3,onto34(1,_onto340,,\n,,_onto342,,\nWorkplace,order,| onto34,_onto340,\n",
+		"\"]O W ja:作業場;W\",\\オントロジー,,,\nONTO4,onto34(1,_onto340,,\n,,_onto342,,\nWorkplace,order,| onto34,_onto340,\n",
 		$dir, 'plrTest_meta_on_property_ok');
 	my $p = json_file_to_perl("$dir/plrTest_meta_on_property_ok.jsonld");
 	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
-	is_deeply($d{'#order'}->{'#onto34'}, {'@id' => '#_onto340'}, 'property-level property on a property');
+	is_deeply(restrictionOf($d{'#Workplace'}, '#order')->{'#onto34'}, {'@id' => '#_onto340'},
+						'onto34 defined in the sheet (domain ONTO4): written to the restriction of the class');
+}
+
+{
+	# 下位のクラスで属性を書き直せば、その下位のクラスの Restriction に、クラスごとの集まりの種類を書ける。
+	# 属性の定義域は上位のまま（共通の上位を探すので、自動生成の和のクラスはできない）。上位では宣言しない
+	# （WorkPlace.xlsx の ontoCs：定型業務の設定は列、非定型業務の設定は集合。plrDart の追記d261）
+	run_command('cto.pl', <<~'EOD', $dir, 'plrTest_onto34_per_subclass');
+	"]O W ja:作業場;W",\オントロジー,,,,
+	"Setting ja:設定;Setting","schemas)1 ja:スキーマ;schemas","Schema ja:スキーマ;Schema",,,
+	,"Fixed ja:定型;Fixed",schemas,,,
+	,,,| onto34,_onto340,
+	,"Free ja:非定型;Free",schemas,,,
+	,,,| onto34,_onto342,
+	EOD
+	my $p = json_file_to_perl("$dir/plrTest_onto34_per_subclass.jsonld");
+	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
+	is_deeply([restrictionOf($d{'#Fixed'}, '#schemas')->{'#onto34'}, restrictionOf($d{'#Free'}, '#schemas')->{'#onto34'}],
+						[{'@id' => '#_onto340'}, {'@id' => '#_onto342'}],
+						'onto34 per subclass');
+	ok(!exists(restrictionOf($d{'#Setting'}, '#schemas')->{'#onto34'}) && !exists($d{'#schemas'}->{'#onto34'}),
+		 'per subclass: not written to the superclass nor the property');
+	is($d{'#schemas'}->{'domain'}, '#Setting', 'per subclass: the domain stays the superclass');
 }
 
 {
