@@ -4,7 +4,7 @@ use IPC::Open2;
 use POSIX ':sys_wait_h';
 use File::Temp qw/tempdir/;
 use JSON::Parse 'json_file_to_perl';
-use Test::More tests => 68;
+use Test::More tests => 79;
 
 sub run_command {
 	my $command = shift;
@@ -181,6 +181,48 @@ my $dir = tempdir('/tmp/plrtest_XXXX');
 	my $err = errorText('plrTest_link_path');
 	like($err, qr/Warning: property `truthValue' .*has no label/, 'linkPath: a property without a label is warned');
 	unlike($err, qr/`(conjSubIssue|isTrue)' .*has no label/, 'linkPath: properties labelled in the sheet are not warned');
+}
+
+{
+	# 系の予約属性 bgColor（ノードの塗りの色 #RRGGBB）・shape（ノードの形 rect・round・ellipse）：セマンティックエディタが
+	# クラスのノードを描く形（plrDart の決め d215）。宣言が無くても文字列のまま書き、宣言はしない
+	run_command('cto.pl', <<~'EOD', $dir, 'plrTest_node_style');
+	"]O DG ja:議論;DG",\オントロジー,,,
+	Issue ja:論点;Issue,| bgColor,#FFE0B2,
+	,| shape,ellipse,
+	EOD
+	my $p = json_file_to_perl("$dir/plrTest_node_style.jsonld");
+	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
+	is_deeply([$d{'#Issue'}->{'#bgColor'}, $d{'#Issue'}->{'#shape'}], ['#FFE0B2', 'ellipse'], 'bgColor and shape on a class');
+	ok(!exists($d{'#bgColor'}) && !exists($d{'#shape'}), 'bgColor and shape are not declared');
+}
+
+{
+	# 系の予約属性 externalSource（その型を検索する外の問い合わせ先の名前：plrDart の追記d199）。宣言が無くても
+	# 文字列のまま書き、宣言はしない（宣言は系のメタオントロジーの ONTO1 にある）
+	run_command('cto.pl', <<~'EOD', $dir, 'plrTest_external_source');
+	"]O KB ja:購買;KB",\オントロジー,,,
+	CatalogItem ja:商品;catalog item,itemName(1 ja:商品名;item name,string,
+	,| externalSource,kobuyCatalog,
+	EOD
+	my $p = json_file_to_perl("$dir/plrTest_external_source.jsonld");
+	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
+	is($d{'#CatalogItem'}->{'#externalSource'}, 'kobuyCatalog', 'externalSource on a class');
+	ok(!exists($d{'#externalSource'}), 'externalSource is not declared');
+	unlike(errorText('plrTest_external_source'), qr/`externalSource' .*has no label/,
+		'externalSource: a reserved property is not warned as a property without a label');
+}
+
+# bgColor・shape の値の形が違う、属性に書くと、エラー（出力を作らない）
+foreach my $case (
+	['plrTest_bgcolor_bad', "Issue,| bgColor,orange,\n", 'bgColor not #RRGGBB', qr/`\| bgColor' at line 2 must be #RRGGBB/],
+	['plrTest_shape_bad', "Issue,| shape,circle,\n", 'shape not rect, round or ellipse', qr/`\| shape' at line 2 must be rect, round or ellipse/],
+	['plrTest_shape_on_property', "Issue,note,string,| shape,rect,\n", 'shape on a property', qr/class-level property `\| shape' on a property/],
+) {
+	my ($prefix, $row, $name, $text) = @$case;
+	run_command('cto.pl', "\"]O DG ja:議論;DG\",\\オントロジー,,,\n$row", $dir, $prefix);
+	ok($? != 0 && !-e "$dir/$prefix.jsonld", "error: $name");
+	like(errorText($prefix), $text, "error text: $name");
 }
 
 # linkPath の道の属性の所に、表でクラスとして定義した名前を書くとエラー（出力を作らない）
