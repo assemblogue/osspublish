@@ -8,3 +8,4 @@ build/
 .prj/
 .yardoc/
 .ruby-version
+.dart_tool/
