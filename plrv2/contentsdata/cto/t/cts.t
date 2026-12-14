@@ -46,7 +46,7 @@ my $dir = tempdir('/tmp/plrtest_XXXX');
 }
 
 # 限定の行：「語 印」は前のとおり defines に、「始点のクラス 属性… 印」は ontoRU の単位限定にし、
-# 対象を限定の対象（ONTOrt：クラス ontoR03 と、@list の属性の列 ontoR04）で書く（plrDart の追記R1198）
+# 対象を限定の対象（ONTOrt：クラス ontoR03 と、@list の属性の列 ontoR04）で書く（plrDart の経路の限定の決め 2026-12-15）
 {
 	run_command('cts.pl', <<~'EOD', $dir, 'plrTest2');
   "]O Test ja:試験;Test",,
