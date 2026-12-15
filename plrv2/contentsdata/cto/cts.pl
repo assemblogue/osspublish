@@ -57,6 +57,18 @@ my $g_n_clmn = 0;  # 制約のカラム数
 # 自動生成IDカウンタ
 my $g_autoIndex = 0;
 
+# 限定の印の文字 → 限定方法（系のオントロジーの ONTOru の ontoR01 の選択肢 _ontoR0〜_ontoRe）。
+# plrDart の _plr_common の ontoRestrictionOf が defines の印を移す表と同じもの。排他（x・X）は
+# 限定方法の選択肢に無い
+my %g_restrictionModeOfMark = (
+	"R" => "_ontoR0", "h" => "_ontoR1", "H" => "_ontoR2", "i" => "_ontoR3", "I" => "_ontoR4",
+	"e" => "_ontoR5", "E" => "_ontoR6", "m" => "_ontoRd", "M" => "_ontoRe",
+	"y" => "_ontoR7", "Y" => "_ontoR8", "n" => "_ontoR9", "N" => "_ontoRa",
+	"t" => "_ontoRb", "T" => "_ontoRc",
+);
+# 印に使う文字（経路の行の見分けに使う。排他の x・X も印の文字としては見分け、ontRestrictionPath が止める）
+my $g_restrictionMarks = "RhHiIeEmMyYnNtTxX";
+
 MAIN: {
     parseInput();
     outputOntology($ARGV[0], $ARGV[1]);
@@ -127,8 +139,16 @@ sub extract {
 			elsif ($g_mode eq "O") {
 				# オントロジー
 				if ($g_submode eq "restriction") {
-					my ($item, $params) = split(/[ \n]+/, $_, 2);
-					ontRestriction($g_blk, "#$item", $params);
+					# 「始点のクラス 属性… 印」（語が3つ以上で、最後の語が印）は限定の対象を経路で書く行
+					# （ontRestrictionPath）。ほかの行（「語 印」）は前のとおり defines に書く
+					my @words = split(/[ \n]+/, $_);
+					if (@words >= 3 && $words[-1] =~ /^[$g_restrictionMarks]+$/) {
+						ontRestrictionPath($g_blk, \@words);
+					}
+					else {
+						my ($item, $params) = split(/[ \n]+/, $_, 2);
+						ontRestriction($g_blk, "#$item", $params);
+					}
 				}
 				elsif ($g_submode eq "constraint") {
 					ontConstraint($g_blk, $clmn, $_);
@@ -201,6 +221,53 @@ sub ontRestriction {
 			push(@$rr, \%rr_item);
 		}
     }
+}
+
+# オントロジー：限定の対象を経路で書く行「始点のクラス 属性… 印」（plrDart の経路の限定の決め 2026-12-15：
+# 限定の対象は、0〜1個のクラスの後に0個以上の属性を並べた経路）。限定の区画の行は、語と印だけからなる
+# （3語以上で最後の語が印の文字だけの行を経路の行と読むので、text のような英語の語で終わる行は書かない）。
+# 単位限定（ontoRU）を印の1文字ごとに1つ足し、対象（ontoR00）を限定の対象（ONTOrt）で書く：
+# 始点のクラス（ontoR03。cto.pl と同じく、大文字か _ と小文字で始まる語）と、属性の列（ontoR04。
+# linkPath と同じく @list で、逆向きにたどる属性は、その前に逆向きの印の文字列 "-" を置く：osspublish#25）。限定方法（ontoR01）は
+# 選択肢の ID。例："Task begin h" →
+#   {"ontoR00": {"@type": "ONTOrt", "ontoR03": {"@id": "#Task"},
+#                "ontoR04": {"@list": [{"@id": "#begin"}]}},
+#    "ontoR01": "_ontoR1"}
+sub ontRestrictionPath {
+	my ($blk, $words) = @_;
+	my @path = @$words;
+	my $marks = pop(@path);
+
+	my %target = ('@type' => "ONTOrt");
+	if ($path[0] =~ /^_?[A-Z]/ || $path[0] =~ /^_[a-z]/) {
+		my $cls = shift(@path);
+		$cls =~ s/^#//;
+		$target{'ontoR03'} = { '@id' => "#$cls" };
+	}
+	my @steps;
+	foreach my $s (@path) {
+		my $inverse = ($s =~ s/^-//);
+		$s =~ s/^#//;
+		die("Error: no property after `-' in restriction `" . encode_utf8(join(' ', @$words)) . "'\n")
+			if ($s eq '');
+		die("Error: class `" . encode_utf8($s) . "' in the property path of restriction `"
+			. encode_utf8(join(' ', @$words)) . "' (write a property)\n")
+			if ($s =~ /^_?[A-Z]/ || $s =~ /^_[a-z]/);
+		my $step = { '@id' => "#$s" };
+		push(@steps, '-') if ($inverse);
+		push(@steps, $step);
+	}
+	$target{'ontoR04'} = { '@list' => \@steps } if (@steps);
+
+	return unless ($blk);
+	foreach my $m (split(//, $marks)) {
+		my $mode = $g_restrictionModeOfMark{$m};
+		die("Error: restriction mark `$m' has no restriction mode in `"
+			. encode_utf8(join(' ', @$words)) . "'\n")
+			unless ($mode);
+		$blk->{'ontoRU'} = [] unless ($blk->{'ontoRU'});
+		push(@{$blk->{'ontoRU'}}, { 'ontoR00' => \%target, 'ontoR01' => $mode });
+	}
 }
 
 # オントロジー：制約(constraint)
