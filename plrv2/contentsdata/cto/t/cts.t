@@ -62,7 +62,7 @@ my $dir = tempdir('/tmp/plrtest_XXXX');
 	my $task = {'@type' => 'ONTOrt', 'ontoR03' => {'@id' => '#Task'},
 		'ontoR04' => {'@list' => [{'@id' => '#begin'}]}};
 	my $inverse = {'@type' => 'ONTOrt', 'ontoR03' => {'@id' => '#Task'},
-		'ontoR04' => {'@list' => [{'inversePath' => {'@id' => '#sub'}}, {'@id' => '#begin'}]}};
+		'ontoR04' => {'@list' => ['-', {'@id' => '#sub'}, {'@id' => '#begin'}]}};
 	my $noClass = {'@type' => 'ONTOrt', 'ontoR04' => {'@list' => [{'@id' => '#owner'}, {'@id' => '#name'}]}};
 	is_deeply($r->{'ontoRU'}, [
 		{'ontoR00' => $task, 'ontoR01' => '_ontoR1'},

@@ -228,7 +228,7 @@ sub ontRestriction {
 # （3語以上で最後の語が印の文字だけの行を経路の行と読むので、text のような英語の語で終わる行は書かない）。
 # 単位限定（ontoRU）を印の1文字ごとに1つ足し、対象（ontoR00）を限定の対象（ONTOrt）で書く：
 # 始点のクラス（ontoR03。cto.pl と同じく、大文字か _ と小文字で始まる語）と、属性の列（ontoR04。
-# linkPath と同じく @list で、逆向きにたどる属性には - を付け inversePath で包む）。限定方法（ontoR01）は
+# linkPath と同じく @list で、逆向きにたどる属性は、その前に逆向きの印の文字列 "-" を置く：osspublish#25）。限定方法（ontoR01）は
 # 選択肢の ID。例："Task begin h" →
 #   {"ontoR00": {"@type": "ONTOrt", "ontoR03": {"@id": "#Task"},
 #                "ontoR04": {"@list": [{"@id": "#begin"}]}},
@@ -254,7 +254,8 @@ sub ontRestrictionPath {
 			. encode_utf8(join(' ', @$words)) . "' (write a property)\n")
 			if ($s =~ /^_?[A-Z]/ || $s =~ /^_[a-z]/);
 		my $step = { '@id' => "#$s" };
-		push(@steps, $inverse ? { 'inversePath' => $step } : $step);
+		push(@steps, '-') if ($inverse);
+		push(@steps, $step);
 	}
 	$target{'ontoR04'} = { '@list' => \@steps } if (@steps);
 
