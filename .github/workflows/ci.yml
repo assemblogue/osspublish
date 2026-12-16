@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, dev]
+    branches: [master, dev]
   pull_request:
 
 # Cancel superseded runs on the same branch/PR
@@ -31,7 +31,7 @@ jobs:
       # Replaces the manual cache blocks and GRADLE_USER_HOME handling.
       - uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          cache-read-only: ${{ github.ref != 'refs/heads/master' }}
 
       - name: Build
         run: ./gradlew --build-cache assemble
