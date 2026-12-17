@@ -4,7 +4,7 @@ use IPC::Open2;
 use POSIX ':sys_wait_h';
 use File::Temp qw/tempdir/;
 use JSON::Parse 'json_file_to_perl';
-use Test::More tests => 83;
+use Test::More tests => 86;
 
 sub run_command {
 	my $command = shift;
@@ -505,6 +505,26 @@ like(errorText('plrTest_meta_on_class'), qr/property-level property `\| onto34' 
 		   "domain union: $c is a subclass of the generated class");
 	}
 	is($byId{'#age'}->{'domain'}, '#D', 'domain union: a class and its subclass give the super class itself');
+}
+
+{
+	# 定義域の和のクラスの名前は、]O の行の id（オントロジーの id）と属性の id から作る。cto.pl の第1引数からは作らない
+	# （osspublish のサーバは一時ファイルのパスを渡すので、第1引数は変換のたびに変わりうる）
+	my $sheet = <<~'EOD';
+	"]O ENT ja:エンタープライズ;Enterprise",\オントロジー,,,
+	"A ja:甲;A",name ja:名前;name,string,,
+	"B ja:乙;B",name,string,,
+	EOD
+	my @domains;
+	for my $prefix ('plrTest_domainName1', 'plrTest_domainName2') {
+		run_command('cto.pl', $sheet, $dir, $prefix);
+		my $p = json_file_to_perl("$dir/$prefix.jsonld");
+		my %byId = map { $_->{'@id'} => $_ } @{$p->{'defines'}};
+		push(@domains, $byId{'#name'}->{'domain'});
+	}
+	is($domains[0], '#_AutomaticGeneration_Super_ENT_name', 'domain union name: made of the ]O id and the property id');
+	is($domains[1], $domains[0], 'domain union name: the same sheet gives the same name whatever the first argument is');
+	unlike($domains[0], qr/plrTest/, 'domain union name: the first argument is not in the name');
 }
 
 done_testing();

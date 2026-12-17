@@ -13,6 +13,9 @@ use Data::Dumper;
 # 表だけを読む。ほかのオントロジー（系の Base・Ontology など）は読まない——表で定義するクラス・属性には
 # ラベルを付けるので、ラベルの無い名前は、ほかのオントロジーへの参照か書き誤りとして知らせる（checkLabels。
 # 橋田さんの決め、plrDart の review 経由、2026-11-16）
+# 第1引数 ontologyName は、出力のファイル名の土台（<ontologyName>.jsonld・<ontologyName>Context.jsonld）にだけ使う。
+# 名前に反して、オントロジーの名前とは限らない——osspublish のサーバはアップロードの一時ファイルのパスを渡すので、
+# 変換のたびに違う文字列が入りうる。出力の中身（id など）を作るのには使わない（オントロジーの id は ]O の行の id：ontologyId）
 die("usage: cto.pl ontologyName prefix\n")
     unless (@ARGV == 2);
 
@@ -699,7 +702,7 @@ sub parseProperty {
 				$prop->{'domain'} = $cls->{'@id'};
 			}
 			else {
-				# 和の名前は、定義域を作った属性の id と表（ファイル）の名前から作る——列の位置（generateId）で付けると、
+				# 和の名前は、定義域を作った属性の id とオントロジーの id（]O の行の id）から作る——列の位置（generateId）で付けると、
 				# 別の属性の和や別の表の和が同じ名前になり、読み手が1つのクラスに合わせて定義域を誤る（assemblogue/plrDart#746 の続きの調べ）
 				addToUnionClass($prop, 'domain', generateDomainId($prop->{'@id'}), $cls->{'@id'});
 			}
@@ -979,18 +982,26 @@ sub generateId {
 	return $atcls;
 }
 
-#  定義域の和の自動生成クラス名: 表（ファイル）の名前と、定義域を作った属性の id で特定する
+#  定義域の和の自動生成クラス名: オントロジーの id（]O の行の id）と、定義域を作った属性の id で特定する。
+#  第1引数（ontologyName）は使わない——呼ぶ側によっては一時ファイルのパスが入り、同じ表から違う名前ができる
 sub generateDomainId {
 	my ($propId) = @_;
 
 	my $p = $propId;
 	$p =~ s/^#//;
 	$p =~ s/[^A-Za-z0-9_]/_/g;
-	my $file = $ARGV[0];
-	$file =~ s{.*/}{};
-	$file =~ s/[^A-Za-z0-9_]/_/g;
+	my $o = ontologyId();
+	$o =~ s/[^A-Za-z0-9_]/_/g;
 
-	return '_AutomaticGeneration_Super_' . $file . '_' . $p;
+	return '_AutomaticGeneration_Super_' . $o . '_' . $p;
+}
+
+#  オントロジーの id：]O の行の id のうち、最初の空でないもの（outputOntology が '@id' に書くものと同じ）
+sub ontologyId {
+	foreach my $omap (@OMap) {
+		return $omap->{'@id'} if ($omap->{'@id'} ne '');
+	}
+	return '';
 }
 
 # 属性 [$prop] の [$key]（'domain' か 'range'）を、いまの値とクラス [$cls_id]（"#…"）の和にする——和は自動生成クラス
@@ -1163,6 +1174,7 @@ sub numValue {
 }
 
 sub outputOntology {
+    # $ontologyName は出力のファイル名の土台。オントロジーの名前とは限らない（先頭の usage の注）
     my ($ontologyName, $prefix) = @_;
 
 #    my $json = JSON->new->pretty;
