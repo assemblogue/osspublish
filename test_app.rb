@@ -36,7 +36,8 @@ class AppTest < Test::Unit::TestCase
   if ENV['APP_ENV'] == 'production'
     require 'open-uri'
     require 'net/http'
-    AppTest.attr_accessor(:last_response)
+    attr_accessor :last_response
+
     def get(path)
       uri = HOST.clone
       uri.path = path
@@ -131,26 +132,12 @@ class AppTest < Test::Unit::TestCase
   def test_it_converts_multiple_files
     omit_if(ENV['APP_ENV'] == 'production', 'rack-test only')
 
-    csvs = ["\"]O Base Base\",\n\"Event Event\"\n", "\"]O Other Other\",\n\"Thing Thing\"\n"]
-    tempfiles = csvs.map do |content|
-      Tempfile.create(['tmp', '.csv']).tap do |f|
-        f.puts content
-        f.flush
-      end
-    end
-
-    begin
-      uploads = tempfiles.map { |f| Rack::Test::UploadedFile.new(f.path, 'text/csv') }
-      post '/convert', 'file[]' => uploads
-      assert last_response.ok?
-    ensure
-      tempfiles.each do |f|
-        f.close
-        File.unlink(f.path)
-      end
-    end
-
-    unzipped = unzip(last_response.body)
+    unzipped = post_uploads(
+      [
+        { content: "\"]O Base Base\",\n\"Event Event\"\n" },
+        { content: "\"]O Other Other\",\n\"Thing Thing\"\n" }
+      ]
+    )
     index = JSON.parse(unzipped['index.json'])
 
     assert_equal 2, index['response'].length
@@ -159,7 +146,7 @@ class AppTest < Test::Unit::TestCase
     index['ontology'].each { |e| assert_include unzipped.keys, e['file'] }
   end
 
-  # Posts several files at once. Each item is { content:, ext: '.csv', name: nil }.
+  # Posts several files at once. Each item is { content:, ext: '.csv', content_type: 'text/csv', name: nil }.
   # Returns the unzipped response.
   def post_uploads(items)
     tempfiles = items.map do |item|
@@ -170,20 +157,18 @@ class AppTest < Test::Unit::TestCase
       end
     end
 
-    begin
-      uploads = tempfiles.zip(items).map do |f, item|
-        Rack::Test::UploadedFile.new(f.path, 'text/csv', original_filename: item[:name])
-      end
-      post '/convert', 'file[]' => uploads
-      assert last_response.ok?
-    ensure
-      tempfiles.each do |f|
-        f.close
-        File.unlink(f.path)
-      end
-    end
+    uploads = tempfiles.zip(items).map { |f, item|
+      Rack::Test::UploadedFile.new(f.path, item.fetch(:content_type, 'text/csv'), original_filename: item[:name])
+    }
+    post '/convert', 'file[]' => uploads
+    assert last_response.ok?
 
     unzip(last_response.body)
+  ensure
+    tempfiles&.each do |f|
+      f.close
+      File.unlink(f.path)
+    end
   end
 
   def test_it_keeps_converting_when_one_file_fails
@@ -211,7 +196,9 @@ class AppTest < Test::Unit::TestCase
 
     unzipped = post_uploads(
       [
-        { content: 'this is not a spreadsheet', ext: '.xlsx', name: 'broken.xlsx' },
+        { content: 'this is not a spreadsheet', ext: '.xlsx',
+          content_type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          name: 'broken.xlsx' },
         { content: "\"]O Good Good\",\n\"Event Event\"\n", name: 'good.csv' }
       ]
     )

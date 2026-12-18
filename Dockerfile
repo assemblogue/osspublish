@@ -1,7 +1,7 @@
 FROM docker.io/ruby:3.4.9 AS base
 WORKDIR /usr/src/myapp
-ENV LANG C.UTF-8
-ENV LC_ALL C.UTF-8
+ENV LANG=C.UTF-8
+ENV LC_ALL=C.UTF-8
 ENV PERL5LIB=/opt/perl5/lib/perl5
 RUN curl -L https://cpanmin.us | perl - App::cpanminus
 RUN cpanm --notest -L /opt/perl5 Text::CSV_XS JSON
