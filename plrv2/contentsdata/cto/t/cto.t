@@ -156,8 +156,8 @@ my $dir = tempdir('/tmp/plrtest_XXXX');
 {
 	# 系の予約属性 linkPath（plrDart の追記R971・R972）：arg1 から arg2 へたどる属性の
 	# ID を空白で区切って並べ、逆向きの属性には - を付ける。JSON-LD では歩みの @list に
-	# し、歩みは SHACL の属性の道の形（順向きは # 付きの ID、逆向きは inversePath で
-	# 包む）にする。道の属性に表の中のラベルの定義が無ければ（系の属性 truthValue など）、
+	# し、順向きの歩みは # 付きの ID、逆向きの歩みは並びの中の文字列の印 "-" と次の属性への
+	# {"@id"} にする（plrDart の追記d173。inversePath はやめた）。道の属性に表の中のラベルの定義が無ければ（系の属性 truthValue など）、
 	# ラベルの無い属性として知らせ、変換は続ける
 	run_command('cto.pl', <<~'EOD', $dir, 'plrTest_link_path');
 	"]O DG ja:議論;DG",\オントロジー,,,
@@ -174,8 +174,7 @@ my $dir = tempdir('/tmp/plrtest_XXXX');
 						'linkPath of one step');
 	# truthValue は系の属性、isTrue はシートの属性
 	is_deeply($d{'#Then'}->{'#linkPath'},
-						{'@list' => [{'@id' => '#truthValue'},
-												 {'inversePath' => {'@id' => '#isTrue'}}]},
+						{'@list' => [{'@id' => '#truthValue'}, '-', {'@id' => '#isTrue'}]},
 						'linkPath of two steps with an inverse one');
 	ok(!exists($d{'#linkPath'}), 'linkPath is not declared');
 	my $err = errorText('plrTest_link_path');
