@@ -120,11 +120,14 @@ class App < Sinatra::Base
     halt 400, 'No files uploaded' if files.empty?
     halt 400, "Too many files (max #{MAX_FILES})" if files.size > MAX_FILES
 
+    # Per-request ID for log lines and the zip name (puma reuses threads, so thread IDs can't tell requests apart)
+    request_id = SecureRandom.hex(4)
+
     # The tmp dir for intermediate files will be removed when this block ends
     zip_data = Dir.mktmpdir do |tmpdir|
       logfile = File.join(tmpdir, 'log.txt')
       zip = File.join(tmpdir, 'converted.zip')
-      puts "Running #{settings.environment}, logging in #{logfile}"
+      puts "[#{request_id}] Running #{settings.environment}, logging in #{logfile}"
 
       logfile_file = File.open(logfile, 'w')
       logfile_io = settings.test? ? MultiIO.new(STDERR, logfile_file) : logfile_file
@@ -132,7 +135,7 @@ class App < Sinatra::Base
       logger = Logger.new(logfile_io, level: settings.production? ? Logger::INFO : Logger::DEBUG)
       default_formatter = Logger::Formatter.new
       logger.formatter = proc do |severity, time, progname, msg|
-        default_formatter.call(severity, time, progname || "T#{Thread.current.object_id}", msg)
+        default_formatter.call(severity, time, progname || "#{request_id} T#{Thread.current.object_id}", msg)
       end
 
       logger.debug { request.env.inspect }
@@ -181,7 +184,7 @@ class App < Sinatra::Base
       logfile_file&.close
     end
 
-    attachment "converted-#{Time.now.strftime('%Y%m%d')}-#{SecureRandom.hex(4)}.zip"
+    attachment "converted-#{Time.now.strftime('%Y%m%d')}-#{request_id}.zip"
     zip_data
   end
 

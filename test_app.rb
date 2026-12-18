@@ -83,6 +83,10 @@ class AppTest < Test::Unit::TestCase
     end
   end
 
+  def zip_name
+    last_response.headers['content-disposition'][/filename="?([^";]+)/, 1]
+  end
+
   def test_it_gives_zipped_log
     unzipped = post_for_csv('foo,bar')
     assert_include unzipped.keys, 'log.txt'
@@ -94,11 +98,22 @@ class AppTest < Test::Unit::TestCase
 
     names = Array.new(2) do
       post_for_csv('foo,bar')
-      last_response.headers['content-disposition'][/filename="?([^";]+)/, 1]
+      zip_name
     end
 
     names.each { |name| assert_match(/\Aconverted-\d{8}-\h+\.zip\z/, name) }
     assert_not_equal names[0], names[1]
+  end
+
+  def test_it_puts_the_request_id_on_every_log_line
+    omit_if(ENV['APP_ENV'] == 'production', 'rack-test only')
+
+    unzipped = post_for_csv('foo,bar')
+    request_id = zip_name[/-(\h+)\.zip\z/, 1]
+    lines = unzipped['log.txt'].lines.grep(/\A[A-Z], \[/) # the first line of each entry
+
+    assert_not_empty lines
+    lines.each { |line| assert_match(/ -- #{request_id} T\d+: /, line) }
   end
 
   def test_it_rejects_request_without_files
