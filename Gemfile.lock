@@ -3,7 +3,6 @@ GEM
   specs:
     base64 (0.3.0)
     csv (3.3.6)
-    e2mmap (0.1.0)
     logger (1.7.0)
     mini_portile2 (2.8.9)
     multi_json (1.21.1)
@@ -13,7 +12,6 @@ GEM
     nokogiri (1.19.4)
       mini_portile2 (~> 2.8.2)
       racc (~> 1.4)
-    ostruct (0.6.3)
     power_assert (3.0.1)
     puma (8.0.2)
       nio4r (~> 2.0)
@@ -50,19 +48,14 @@ GEM
       tilt (~> 2.0)
     test-unit (3.7.8)
       power_assert
-    thwait (0.2.0)
-      e2mmap
     tilt (2.8.0)
 
 PLATFORMS
   ruby
 
 DEPENDENCIES
-  base64
-  csv
   logger
   multipart-post
-  ostruct
   puma
   rack-test
   roo
@@ -70,7 +63,6 @@ DEPENDENCIES
   sinatra
   sinatra-contrib
   test-unit
-  thwait
 
 RUBY VERSION
    ruby 3.4.9p82

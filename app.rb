@@ -4,10 +4,8 @@ require 'sinatra'
 require 'sinatra/reloader'
 require 'zip'
 require 'tempfile'
-require 'thwait'
 require 'logger'
 require 'roo'
-require 'digest'
 require 'open3'
 require 'securerandom'
 require 'pp'
@@ -19,15 +17,11 @@ COMMAND_TIMEOUT_SECONDS = 15
 MAX_FILES = 10
 
 def spreadsheet_to_csv(path, tmpdir)
-  begin
-    xlsx = Roo::Spreadsheet.open(path)
-    fpath = File.join(tmpdir, "#{File.basename(path)}#{SecureRandom.hex}.csv")
-    return File.open(fpath, 'w') do |f|
-      f.write(xlsx.to_csv)
-      f.path
-    end
-  rescue ArgumentError
-  end
+  fpath = File.join(tmpdir, "#{File.basename(path)}#{SecureRandom.hex}.csv")
+
+  File.write(fpath, Roo::Spreadsheet.open(path).to_csv)
+  fpath
+rescue ArgumentError
   path
 end
 
@@ -92,7 +86,7 @@ class MultiIO
   end
 
   def write(*args)
-    @targets.each { |t| t.write(*args) }
+    @targets.each { |target| target.write(*args) }
   end
 
   def flush
@@ -117,9 +111,7 @@ class App < Sinatra::Base
   end
 
   get '/' do
-    erb :form, locals: {
-          env: settings.environment
-        }
+    erb :form, locals: { env: settings.environment }
   end
 
   post '/convert' do
@@ -135,13 +127,12 @@ class App < Sinatra::Base
       puts "Running #{settings.environment}, logging in #{logfile}"
 
       logfile_file = File.open(logfile, 'w')
-      logfile_io = settings.environment == :test ? MultiIO.new(STDERR, logfile_file) : logfile_file
-      logger = Logger.new(logfile_io).tap do |x|
-        x.level = if settings.environment == :production
-                    Logger::INFO
-                  else
-                    Logger::DEBUG
-                  end
+      logfile_io = settings.test? ? MultiIO.new(STDERR, logfile_file) : logfile_file
+
+      logger = Logger.new(logfile_io, level: settings.production? ? Logger::INFO : Logger::DEBUG)
+      default_formatter = Logger::Formatter.new
+      logger.formatter = proc do |severity, time, progname, msg|
+        default_formatter.call(severity, time, progname || "T#{Thread.current.object_id}", msg)
       end
 
       logger.debug { request.env.inspect }
@@ -196,6 +187,7 @@ class App < Sinatra::Base
 
   get '/env' do
     content_type 'text/plain'
+
     unless settings.environment == :production
       <<~RETURN
         #{ENV.pretty_inspect}

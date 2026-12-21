@@ -164,7 +164,7 @@ class Client {
 			val (storageType, userId) = try {
 				plrId.split(":", limit = 2).let{ a -> Pair(a[0], a[1])}
 			} catch (e: IndexOutOfBoundsException) {
-				error("invalid user id $plrId; use this format: googleDrive:foobar@gmail.com")
+				error(res.format("invalid_user_id", plrId))
 			}
 			val storages = plr.listStorages().filter {
 				x -> x.typeName == storageType && x.userId == userId
@@ -281,7 +281,7 @@ class Client {
 						Pair(-1, Instant.ofEpochMilli(0L))
 					}
 				}.let { (ver, date) ->
-					send("${file.linkName} v$ver $date ${generateOssId(file)} ${file.labels}")
+					send("${file.linkName} v$ver $date ${generateOssId(file)} ${shortMap(file.labels)}")
 				}
 			} }
 		}.flowOn(Dispatchers.Default)
@@ -320,7 +320,7 @@ class Client {
 			}
 			return false
 		}
-		
+
 		private fun putNewFileToStorage(ossNode: EntityNode, file: FileToUpload, id: String) {
 			val fileNode = ossNode.newFile(file.linkName, file.format, true)
 			fileNode.put(file.content.toByteArray())
@@ -363,6 +363,12 @@ class Client {
 
 		fun readJsonTreeFromString(s: String) = ObjectMapper().readTree(s)
 
+		/** Map for display: each key and each value is cut to [max] characters. */
+		fun shortMap(labels: Map<String, String>, max: Int = 30): String {
+			fun cut(s: String) = if (s.length > max) s.take(max) + "…" else s
+			return labels.entries.associate { (k, v) -> cut(k) to cut(v) }.toString()
+		}
+
 		@JvmStatic
 		fun main(args: Array<String>) = runBlocking {
 			var returnCode = 0
@@ -378,7 +384,7 @@ class Client {
 			val verbose = props.getProperty("verbose").toBoolean()
 			val authenticate = props.getProperty("plr.forceAuth").toBoolean()
 
-			println(res.format("using-endpoint-url", props.getProperty("plr.oss.endpoint")))
+			println(res.format("using_endpoint_url", props.getProperty("plr.oss.endpoint")))
 
 			try {
 				val storage = authenticateAndGetStorage(plr, plrId, passphrase, authenticate)!!
@@ -401,12 +407,12 @@ class Client {
 								val response = client.newCall(request).execute()
 								val responseBody = response.body
 								if (responseBody == null || responseBody.contentType().toString() != "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") {
-									println(res.format("spreadsheet-not-retrieved", arg))
+									println(res.format("spreadsheet_not_retrieved", arg))
 									throw ClientException("Spreadsheet not retrieved: " + arg)
 								}
 								val bytes = responseBody.bytes()
 								val ontologyName = findOntologyName(bytes)
-									.onFailure { println(res.format("ontology-name-not-found", arg)) }
+									.onFailure { println(res.format("ontology_name_not_found", arg)) }
 									.getOrThrow()
 								convertUsingOnlineService(
 									bytes,
@@ -421,7 +427,7 @@ class Client {
 							)
 							arg.endsWith(".zip") -> unzipFile(File(arg))
 							else -> {
-								println(res.format("file-not-supported", arg))
+								println(res.format("file_not_supported", arg))
 								throw ClientException("File not supported: " + arg)
 							}
 						}
@@ -437,21 +443,21 @@ class Client {
 						if (filesToUpload.isEmpty()) {
 							throw ClientException("No file found")
 						}
-						if (filesToUpload.all{ (_, file) -> hasEmptyContent(file) }) {
-							println(res.format("empty-content", filesToUpload))
+						if (filesToUpload.all { (_, file) -> hasEmptyContent(file) }) {
+							println(res.format("empty_content", filesToUpload.values.joinToString(", ") { shortMap(it.labels) }))
 						}
 						filesToUpload.forEach { (id, file) ->
 							if (filesInStorage.contains(normalizeOssId(id))) {
-								println(res.format("overwriting", file.labels, id))
+								println(res.format("overwriting", shortMap(file.labels), id))
 								filesInStorage.getValue(normalizeOssId(id)).node.let { n ->
 									if (n.get().readBytes().contentEquals(file.content.toByteArray())) {
-										println(res.format("skipped_unchanged", file.labels))
+										println(res.format("skipped_unchanged", shortMap(file.labels)))
 									} else {
 										n.put(file.content.toByteArray())
 									}
 								}
 							} else {
-								println("New ${file.labels}: $id")
+								println(res.format("new_file", shortMap(file.labels), id))
 								putNewFileToStorage(ossNode, file, id)
 							}
 						}

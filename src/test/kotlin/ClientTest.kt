@@ -12,6 +12,7 @@ import Client.Companion.normalizeOssId
 import Client.Companion.parseFileToUpload
 import Client.Companion.hasEmptyContent
 import Client.Companion.requireSuccessfulConversion
+import Client.Companion.shortMap
 import Client.Companion.unzipInputStream
 import com.assemblogue.plr.io.Storage
 import com.assemblogue.plr.io.StorageInfo
@@ -262,6 +263,14 @@ class ClientTest {
 		verify(plr).newStorage(any())
 		verify(plr, never()).connectStorage(any())
 		assert(result == storage)
+	}
+
+	@Test
+	fun `shortMap trims long keys and values only`() {
+		assertEquals("{=Base, ja=基本}", shortMap(linkedMapOf("" to "Base", "ja" to "基本")))
+		assertEquals("{=" + "x".repeat(30) + "…}", shortMap(mapOf("" to "x".repeat(31))))
+		assertEquals("{=" + "x".repeat(30) + "}", shortMap(mapOf("" to "x".repeat(30))))
+		assertEquals("{" + "k".repeat(30) + "…=v}", shortMap(mapOf("k".repeat(31) to "v")))
 	}
 
 	@Test

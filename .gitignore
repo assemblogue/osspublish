@@ -8,3 +8,21 @@ build/
 .prj/
 .yardoc/
 .ruby-version
+.dart_tool/
+
+# 秘密・手元の設定（見本は config.sample.properties）
+config.properties
+local.properties
+.rbenv-vars
+
+# 作り直せるもの
+doc/
+vendor/
+*.pyc
+__pycache__/
+
+# IDE
+*.iml
+
+# 手で置く jar（readme の手順で Google Drive から取ってくるもの）
+libs/
