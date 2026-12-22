@@ -107,7 +107,7 @@ sub checkReservedWord {
 # （langValueOf。plrDart の追記d60）、bgColor（ノードの塗りの色 #RRGGBB）・shape（ノードの形 rect・round・ellipse）は
 # 文字列（セマンティックエディタがクラスのノードを描く形。plrDart の決め d215）、externalSource は
 # 文字列（その型を検索する外の問い合わせ先の名前。接続の情報は知識グラフに置かない。plrDart の追記d199）、
-# classValued（クラスを値にとる。値はそのクラスの下位クラス＝選択肢）は真偽値（plrDart の R1455。正本は系の
+# classValued（クラスを値にとる。値はそのクラスの下位クラス＝選択肢）は真（true だけを書ける）（plrDart の R1455。正本は系の
 # xlsx の宣言：橋田さんの決め 12/22。checkClassValued が宣言の漏れと属性とのぶつかりを知らせる）
 sub isReservedProperty {
     my ($id) = @_;
@@ -473,6 +473,11 @@ sub resolveClassPropertyValues {
 			next;
 		}
 
+		# classValued の値は true だけ（宣言が無いことは書かないことで表す。false で上位の宣言を切る読みを
+		# 生まないため：R1456・semed の照らし 12/22 の S2）
+		die("Error: `| classValued' at line $line must be true (got `$val'; leave it out for no declaration)\n")
+			if ($propId eq "classValued" && $val !~ /^true$/i);
+
 		# classValued を属性に書いたら、その属性の値域の和（値域の列に選択肢を並べると setRangeClass が作る
 		# _AutomaticGeneration_…_SelectorClass。表に行が無い）の宣言にする（plrDart の R1455）
 		if ($propId eq "classValued" && !isClassDeclaration($cls)) {
@@ -586,11 +591,7 @@ sub reservedPropertyValue {
 		die("Error: `| shape' at line $line must be rect, round or ellipse (got `$val')\n")
 			unless ($val =~ /^(rect|round|ellipse)$/);
 	}
-	if ($propId eq "classValued") {
-		die("Error: `| classValued' at line $line must be true or false (got `$val')\n")
-			unless ($val =~ /^(true|false)$/i);
-		return valueOfRange("boolean", $val);
-	}
+	return JSON::true if ($propId eq "classValued");
 	return $val;
 }
 
@@ -598,8 +599,9 @@ sub reservedPropertyValue {
 # 変換は続け、次の2つを知らせる：
 # (i) 直下の下位クラスがすべて選択肢の値（id が _ で始まる。和の自動生成クラスを除く）なのに、classValued の
 #     宣言が無い（上位からの受け継ぎを含む）クラス。値域の列に選択肢を並べてできる和（_SelectorClass）も含む
-# (ii) classValued の宣言がある（受け継ぎを含む）のに、自身が属性（限定か定義域）を持つクラス。
-#     そのクラスの値はインスタンスになる
+# (ii) classValued の宣言をそのクラス自身に書いたのに、自身が属性（限定か定義域）を持つクラス。
+#     そのクラスの値はインスタンスになる。宣言を上位から受け継いだ下位が属性を持つのは正しい形（ノードになる
+#     選択肢。R1455 の (イ)：「その他」に内容の属性を置く、trip の Leg の下の Move など）なので知らせない
 # 上位・下位は表の中の subClassOf だけで見る
 sub checkClassValued {
 	my (%subs, %propsOf, %rangeOf);
@@ -640,9 +642,8 @@ sub checkClassValued {
 		}
 		my %seen;
 		my @props = grep { !$seen{$_}++ } @{$propsOf{$id} || []};
-		if ($declaredOn && @props) {
+		if ($declaredOn eq $id && @props) {
 			push(@warnings, "Warning: $name is declared `| classValued'"
-				. ($declaredOn ne $id ? " (inherited from `$declaredOn')" : "")
 				. " but has properties (" . join(', ', @props) . "): its values are instances\n");
 		}
 	}

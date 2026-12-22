@@ -4,7 +4,7 @@ use IPC::Open2;
 use POSIX ':sys_wait_h';
 use File::Temp qw/tempdir/;
 use JSON::Parse 'json_file_to_perl';
-use Test::More tests => 103;
+use Test::More tests => 105;
 
 sub run_command {
 	my $command = shift;
@@ -569,15 +569,17 @@ like(errorText('plrTest_meta_on_class'), qr/property-level property `\| onto34' 
 	     'classValued: a class whose subclasses are all choices is warned without the declaration');
 	like($err, qr/Warning: class `#Status' is declared `\| classValued' but has properties \(#note\): its values are instances/,
 	     'classValued: a declared class with properties is warned');
-	like($err, qr/Warning: class `#_closed' is declared `\| classValued' \(inherited from `#Status'\) but has properties \(#reason\)/,
-	     'classValued: a class inheriting the declaration with properties is warned');
+	unlike($err, qr/`#_closed'/,
+	       'classValued: a choice inheriting the declaration may have properties (a choice that is a node)');
 	unlike($err, qr/`#_open'/, 'classValued: a choice without properties is not warned');
 }
 
 # classValued の値が真偽値でない、値域が選択肢の和でない属性に書くと、エラー（出力を作らない）
 foreach my $case (
-	['plrTest_class_valued_bad', "Level ja:段階;Level,| classValued,yes,\n", 'classValued not true or false',
-	 qr/`\| classValued' at line 2 must be true or false/],
+	['plrTest_class_valued_bad', "Level ja:段階;Level,| classValued,yes,\n", 'classValued not true',
+	 qr/`\| classValued' at line 2 must be true/],
+	['plrTest_class_valued_false', "Level ja:段階;Level,| classValued,false,\n", 'classValued false',
+	 qr/`\| classValued' at line 2 must be true \(got `false'/],
 	['plrTest_class_valued_on_property', "Shop ja:店;Shop,note ja:注;note,string,\n,,| classValued,true\n", 'classValued on a property without a union of choices',
 	 qr/`\| classValued' on property `#note' at line 3: the range is not a union of choices/],
 ) {
