@@ -468,6 +468,8 @@ sub langValueOf {
 #   表のクラスの名前の形（# か、_ を除いて大文字で始まる。または _ と小文字で始まる。
 #   extract がクラスと読む形）なら ID、ほかは文字列にする。ID の値も、表に定義が無ければ
 #   ラベルの無いクラスとして知らせる（osspublish #9 の (b)。橋田さんの決め、2026-11-24）
+# * 表で定義した属性でも、値域を書いていなければ、値は上と同じく形で決める（WorkPlace.xlsx が retrieve の下位として
+#   だけ書く onto34 の値を、Ontology.xlsx で値域つきで定義したときと同じ {"@id"} にする）
 # * 表でクラスとして定義した名前は属性でないので止める
 # **鍵は # 付きの属性 ID にする**（"#builtInFunction" など。plrDart の追記R957）
 # ——素の名前で書くと、読む側でオントロジーの ID が前に付き、別の鍵になる
@@ -500,8 +502,11 @@ sub resolveClassPropertyValues {
 		# ほかは宣言（クラスか属性）そのもの
 		my $target = isSpecLevelProperty($propId, $p)
 			? specRestrictionOf($cls, $declCls, $propId, $line, $declRangeOf) : $cls;
-		unless ($p) {
-			noteNameWritten('property', $propId, $line);
+		checkDeclarationKind($cls, $p, $propId, $line) if ($p);
+		# 値域の分からない属性——表に無い属性と、表で定義したが値域を書いていない属性（WorkPlace.xlsx が
+		# retrieve の下位としてだけ書く onto34 など）——の値は、形で決める：クラスの形なら ID、ほかは文字列
+		unless ($p && $p->{'range'}) {
+			noteNameWritten('property', $propId, $line) unless ($p);
 			(my $id = $val) =~ s/^#//;
 			if ($val =~ /^#/ || $id =~ /^_?[A-Z]/ || $id =~ /^_[a-z]/) {
 				noteNameWritten('class', $id, $line);
@@ -511,7 +516,6 @@ sub resolveClassPropertyValues {
 			}
 			next;
 		}
-		checkDeclarationKind($cls, $p, $propId, $line);
 		if ($p->{'@type'} eq "ObjectProperty") {
 			$val =~ s/^#//;
 			checkObjectValue($p, $propId, $val, $line);

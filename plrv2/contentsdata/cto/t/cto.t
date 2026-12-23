@@ -4,7 +4,7 @@ use IPC::Open2;
 use POSIX ':sys_wait_h';
 use File::Temp qw/tempdir/;
 use JSON::Parse 'json_file_to_perl';
-use Test::More tests => 103;
+use Test::More tests => 108;
 
 sub run_command {
 	my $command = shift;
@@ -536,12 +536,33 @@ like(errorText('plrTest_spec_onto4_on_class'), qr/`\| kind4' must be written und
 	EOD
 	my $p = json_file_to_perl("$dir/plrTest_onto34_without_domain.jsonld");
 	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
-	# 値の形（文字列か {"@id"}）は、表の onto34 に値域が無いので、この試験では問わない（plrDart の読み手はどちらも読む）
-	my $v = restrictionOf($d{'#Workplace'}, '#rule')->{'#onto34'};
-	$v = $v->{'@id'} if (ref($v) eq 'HASH');
-	is(defined($v) ? $v =~ s/^#//r : undef, '_onto340',
-		 'onto34 defined in the sheet without a domain: written to the restriction of the class');
+	# 表の onto34 に値域が無くても、値はクラスの形なので {"@id"} で書く（値域つきで定義した表・表に無いときと同じ形）
+	is_deeply(restrictionOf($d{'#Workplace'}, '#rule')->{'#onto34'}, {'@id' => '#_onto340'},
+		 'onto34 defined in the sheet without a domain: written to the restriction of the class, as {"@id"}');
 	ok(!exists($d{'#rule'}->{'#onto34'}), 'onto34 defined in the sheet without a domain: not written to the property');
+	# 値のクラスは表に定義が無いので、ラベルの無いクラスとして知らせる。属性 onto34 は表で定義したので知らせない
+	my $err = errorText('plrTest_onto34_without_domain');
+	like($err, qr/Warning: class `_onto340' .*has no label/, 'onto34 defined in the sheet without a range: the value not in the sheet is warned');
+	unlike($err, qr/Warning: property `onto34'/, 'onto34 defined in the sheet without a range: the property is not warned');
+}
+
+{
+	# 表で定義した、値域の無い属性の値は、形で決める（表に無い属性と同じ）：クラスの形なら {"@id"}、ほかは文字列。
+	# 値域のある属性は、値域で決める（前と同じ）
+	run_command('cto.pl', <<~'EOD', $dir, 'plrTest_value_without_range');
+	"]O W ja:作業場;W",\オントロジー,,,
+	"Workplace ja:作業場;Workplace",| mark,_red,
+	,| note,memo,
+	,| size,12,
+	"Meta ja:メタ;Meta","mark ja:印;mark",,,
+	,"note ja:注;note",,,
+	,"size ja:大きさ;size",integer,,
+	EOD
+	my $p = json_file_to_perl("$dir/plrTest_value_without_range.jsonld");
+	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
+	is_deeply($d{'#Workplace'}->{'#mark'}, {'@id' => '#_red'}, 'a property without a range: a value shaped as a class is {"@id"}');
+	is($d{'#Workplace'}->{'#note'}, 'memo', 'a property without a range: another value is a string');
+	is($d{'#Workplace'}->{'#size'}, 12, 'a property with a range: the value follows the range');
 }
 
 {
