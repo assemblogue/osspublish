@@ -4,7 +4,7 @@ use IPC::Open2;
 use POSIX ':sys_wait_h';
 use File::Temp qw/tempdir/;
 use JSON::Parse 'json_file_to_perl';
-use Test::More tests => 100;
+use Test::More tests => 103;
 
 sub run_command {
 	my $command = shift;
@@ -460,6 +460,13 @@ like(errorText('plrTest_meta_no_class'), qr/`\| onto34' must be written under a 
 	'error text: onto34 on a property without a class');
 like(errorText('plrTest_spec_after_range_class'), qr/`\| onto34' must be written under a property of a class at line 8/,
 	'error text: onto34 after a range class on the same row');
+# 同じ行で値域のクラスの後に書いたときは、直近の宣言が値域のクラスであることと、直し方（次の行の、値域のクラスと
+# 同じ列に書く）も言う。ほかの場合（クラスに直に書く・クラスの無い属性に書く）には言わない
+like(errorText('plrTest_spec_after_range_class'),
+	qr/at line 8 \(it follows class `Rule', the range of property `order', .*put `\| onto34' on the next row, in the column of `Rule'\)/,
+	'error text: onto34 after a range class on the same row tells where to write it');
+unlike(errorText('plrTest_meta_on_class'), qr/next row/, 'error text: onto34 on a class has no such hint');
+unlike(errorText('plrTest_meta_no_class'), qr/next row/, 'error text: onto34 on a property without a class has no such hint');
 like(errorText('plrTest_spec_on_builtin_class'), qr/`\| onto34' must be written under a property of a class at line 8/,
 	'error text: onto34 on a built-in class');
 like(errorText('plrTest_spec_on_builtin_property'), qr/`\| onto34' on a property of built-in class `Channel' at line 8/,

@@ -22,7 +22,8 @@ die("usage: cto.pl ontologyName prefix\n")
 #
 my @types, %typeMap, @OMap;
 # "| 属性" で書いた、クラスか属性の宣言の値。全部読んでから属性の定義で型を決める。
-# [宣言, 属性 ID, 値, 行, 宣言が属性ならその行でその属性を持つクラス（属性指定の属性の書き先）]
+# [宣言, 属性 ID, 値, 行, 宣言が属性ならその行でその属性を持つクラス（属性指定の属性の書き先）,
+#  宣言が同じ行の属性の値域として書いたクラスならその属性（誤りの文の案内に使う）]
 my @classValues;
 # **属性指定（ONTO4。クラスの Restriction）に書く属性**——"| 属性" をクラスの下の属性の行に書くと、
 # その属性の宣言でなく、そのクラスのその属性の Restriction に書く。集まりの種類（onto34）は
@@ -198,6 +199,10 @@ sub extract {
 	# $decl が属性なら、この行でその属性を持つクラス（属性を読んだときの直近のクラス）。属性指定の
 	# 属性（%specLevelProperties）の値は、このクラスのその属性の Restriction に書く
 	my $declCls;
+	# $decl が、この行の属性の値域として書いたクラスなら、その属性（specRestrictionOf の誤りの文で案内する）
+	my $declRangeOf;
+	# この行で属性の値域として書いたクラス（参照の文字列）→ その属性
+	my %rangeOf;
 	# "| 属性" カラムの直後のカラム番号と、その属性
 	my $valueCol = -1, $valueProp = "";
 	# 前の行から引き継いだ "| 属性" カラムの直後のカラム番号
@@ -224,7 +229,7 @@ sub extract {
 			# "| 属性" の右隣のカラム：直近のクラスか属性の、その属性の値（"0" も値）
 			die("Error: no value for `| $valueProp' at line $lc\n")
 				unless (defined($_) && $_ ne '');
-			push(@classValues, [$decl, $valueProp, $_, $lc, $declCls]);
+			push(@classValues, [$decl, $valueProp, $_, $lc, $declCls, $declRangeOf]);
 			$valueCol = -1;
 			next;
 		}
@@ -302,6 +307,7 @@ sub extract {
 				if ($prop) {
 					# 域値クラス指定
 					setRangeClass($id, $prop);
+					$rangeOf{$cls} = $prop;
 					$prop = "";
 				}
 			# } elsif (/^_?[a-z]/) {
@@ -337,6 +343,7 @@ sub extract {
 			if (ref($res) eq 'HASH' && defined($res->{'@id'})) {
 				$decl = $res;
 				$declCls = isClassDeclaration($res) ? undef : $cls;
+				$declRangeOf = $rangeOf{$res};
 			}
 
 			# print Dumper %typeMap;
@@ -466,7 +473,7 @@ sub langValueOf {
 # ——素の名前で書くと、読む側でオントロジーの ID が前に付き、別の鍵になる
 sub resolveClassPropertyValues {
 	foreach my $cv (@classValues) {
-		my ($cls, $propId, $val, $line, $declCls) = @$cv;
+		my ($cls, $propId, $val, $line, $declCls, $declRangeOf) = @$cv;
 
 		# aiPrompt は言語ごとの文字列（tooltip と同じ形。langValueOf）。"| aiPrompt" の行ごとに1つの
 		# 言語の値を足す。宣言の有無によらず、いつもこの形で書く（plrDart の追記d60）
@@ -492,7 +499,7 @@ sub resolveClassPropertyValues {
 		# 書き先：属性指定の属性（onto34 など）なら、宣言の属性を持つクラスのその属性の Restriction。
 		# ほかは宣言（クラスか属性）そのもの
 		my $target = isSpecLevelProperty($propId, $p)
-			? specRestrictionOf($cls, $declCls, $propId, $line) : $cls;
+			? specRestrictionOf($cls, $declCls, $propId, $line, $declRangeOf) : $cls;
 		unless ($p) {
 			noteNameWritten('property', $propId, $line);
 			(my $id = $val) =~ s/^#//;
@@ -532,11 +539,20 @@ sub isSpecLevelProperty {
 
 # 属性指定の属性 "| $propId" の書き先——宣言 [$decl] はクラスの下の属性でなければならず、その行でその属性を
 # 持つクラス [$owner] の、その属性の Restriction（parseProperty が属性を読んだときに作る。無ければ足す）。
-# クラスに書いたとき・クラスの無い属性に書いたときは止める（属性指定はクラスごと：plrDart の追記d217）
+# クラスに書いたとき・クラスの無い属性に書いたときは止める（属性指定はクラスごと：plrDart の追記d217）。
+# 同じ行で値域のクラスの後に書いたとき（直近の宣言がその値域のクラス。[$rangeOf] がその属性）は、直し方も言う
 sub specRestrictionOf {
-	my ($decl, $owner, $propId, $line) = @_;
-	die("Error: `| $propId' must be written under a property of a class at line $line\n")
-		if (isClassDeclaration($decl) || ref($owner) ne 'HASH');
+	my ($decl, $owner, $propId, $line, $rangeOf) = @_;
+	if (isClassDeclaration($decl) || ref($owner) ne 'HASH') {
+		my $hint = "";
+		if (ref($rangeOf) eq 'HASH') {
+			(my $c = $decl->{'@id'}) =~ s/^#//;
+			(my $q = $rangeOf->{'@id'}) =~ s/^#//;
+			$hint = " (it follows class `$c', the range of property `$q', so it is read as written on that class:"
+				. " to write it on `$q', put `| $propId' on the next row, in the column of `$c')";
+		}
+		die("Error: `| $propId' must be written under a property of a class at line $line$hint\n");
+	}
 	die("Error: `| $propId' on a property of built-in class `$owner->{'@id'}' at line $line\n")
 		if ($owner->{'builtin'});
 	my $id = $decl->{'@id'};
