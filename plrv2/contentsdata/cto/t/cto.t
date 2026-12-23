@@ -4,7 +4,7 @@ use IPC::Open2;
 use POSIX ':sys_wait_h';
 use File::Temp qw/tempdir/;
 use JSON::Parse 'json_file_to_perl';
-use Test::More tests => 107;
+use Test::More tests => 114;
 
 sub run_command {
 	my $command = shift;
@@ -620,6 +620,38 @@ like(errorText('plrTest_spec_onto4_on_class'), qr/`\| kind4' must be written und
 	is($domains[0], '#_AutomaticGeneration_Super_ENT_name', 'domain union name: made of the ]O id and the property id');
 	is($domains[1], $domains[0], 'domain union name: the same sheet gives the same name whatever the first argument is');
 	unlike($domains[0], qr/plrTest/, 'domain union name: the first argument is not in the name');
+}
+
+{
+	# 値域の和のクラスの名前も、]O の行の id（オントロジーの id）と属性の id から作る（定義域の和と同じ決め方）。
+	# 列の位置からは作らない——同じ属性の値域を別の列に書いても、和は1つで、選択肢はどれもその直の下位になる
+	run_command('cto.pl', <<~'EOD', $dir, 'plrTest_rangeName1');
+	"]O X ja:X;X",\オントロジー,,,,
+	"Top ja:上;Top","kind ja:種;kind","_a ja:甲;a",,,
+	,"Sub ja:下;Sub","kind","_b ja:乙;b",,
+	"Other ja:他;Other",kind,"_c ja:丙;c",,,
+	EOD
+	my $p = json_file_to_perl("$dir/plrTest_rangeName1.jsonld");
+	my %byId = map { $_->{'@id'} => $_ } @{$p->{'defines'}};
+	my $range = $byId{'#kind'}->{'range'};
+	is($range, '#_AutomaticGeneration_X_kind_SelectorClass', 'range union name: made of the ]O id and the property id');
+	unlike($range, qr/plrTest/, 'range union name: the first argument is not in the name');
+	is_deeply([grep { /_SelectorClass$/ } sort keys %byId], [$range],
+		'range union name: a range written in different columns gives one generated class');
+	for my $c ('#_a', '#_b', '#_c') {
+		is_deeply($byId{$c}->{'subClassOf'}, [{'@id' => $range}], "range union name: $c is a direct subclass of the generated class");
+	}
+
+	# 同じ表を1列右へずらして書いても、名前は変わらない
+	run_command('cto.pl', <<~'EOD', $dir, 'plrTest_rangeName2');
+	"]O X ja:X;X",\オントロジー,,,,
+	"Root ja:根;Root",,,,,
+	,"Top ja:上;Top","kind ja:種;kind","_a ja:甲;a",,
+	,"Other ja:他;Other",kind,"_c ja:丙;c",,
+	EOD
+	my $p2 = json_file_to_perl("$dir/plrTest_rangeName2.jsonld");
+	my %byId2 = map { $_->{'@id'} => $_ } @{$p2->{'defines'}};
+	is($byId2{'#kind'}->{'range'}, $range, 'range union name: the name does not depend on the column the range is written in');
 }
 
 done_testing();
