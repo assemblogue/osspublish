@@ -602,9 +602,12 @@ sub reservedPropertyValue {
 # (ii) classValued の宣言をそのクラス自身に書いたのに、自身が属性（限定か定義域）を持つクラス。
 #     そのクラスの値はインスタンスになる。宣言を上位から受け継いだ下位が属性を持つのは正しい形（ノードになる
 #     選択肢。R1455 の (イ)：「その他」に内容の属性を置く、trip の Leg の下の Move など）なので知らせない
-# 上位・下位は表の中の subClassOf だけで見る
+# 上位・下位は表の中の subClassOf だけで見る。
+# 値域の和が入れ子のとき（同じ属性の値域を別の列に書くと、前の和が新しい和の下位になる）は、(i) の下位を数えるときに
+# 下位にある値域の和をその成員に開く（rangeUnionMembers）。属性の値域である外側の和について、属性の名前で1度だけ知らせ、
+# ほかの値域の和の下位である内側の和（表を書いた人が知らない自動生成の名前）については知らせない
 sub checkClassValued {
-	my (%subs, %propsOf, %rangeOf);
+	my (%subs, %propsOf, %rangeOf, %inRangeUnion);
 	foreach my $t (@types) {
 		if (($t->{'@type'} // '') eq 'Class') {
 			foreach my $s (@{$t->{'subClassOf'} || []}) {
@@ -613,6 +616,7 @@ sub checkClassValued {
 					push(@{$propsOf{$t->{'@id'}}}, $s->{'onProperty'}) if ($s->{'onProperty'});
 				} elsif ($s->{'@id'}) {
 					push(@{$subs{$s->{'@id'}}}, $t->{'@id'});
+					$inRangeUnion{$t->{'@id'}} = 1 if (isRangeUnionId($t->{'@id'}) && isRangeUnionId($s->{'@id'}));
 				}
 			}
 		} else {
@@ -632,11 +636,11 @@ sub checkClassValued {
 		next unless (($t->{'@type'} // '') eq 'Class');
 		my $id = $t->{'@id'};
 		my $declaredOn = classValuedDeclaredOn($id);
-		my @s = @{$subs{$id} || []};
+		my @s = rangeUnionMembers(\%subs, $id);
 		my $name = ($id =~ /_SelectorClass$/ && $rangeOf{$id})
 			? "the range of property " . join(', ', map { "`$_'" } @{$rangeOf{$id}})
 			: "class `$id'";
-		if (@s && !$declaredOn && !grep { !/^#_/ || /^#_AutomaticGeneration_/ } @s) {
+		if (@s && !$declaredOn && !$inRangeUnion{$id} && !grep { !/^#_/ || /^#_AutomaticGeneration_/ } @s) {
 			push(@warnings, "Warning: $name has only choices as subclasses (" . join(', ', @s)
 				. ") but is not declared `| classValued'\n");
 		}
@@ -667,6 +671,21 @@ sub classValuedDeclaredOn {
 		}
 	}
 	return '';
+}
+
+# [$id] が値域の和の自動生成クラス（setRangeClass が generateId で作る _SelectorClass）の id か
+sub isRangeUnionId {
+	my ($id) = @_;
+	return $id =~ /^#_AutomaticGeneration_.*_SelectorClass$/;
+}
+
+# クラス [$id] の直下の下位クラス（[$subs]：上位の id から下位の id の列への表）。ただし、下位が値域の和であれば、
+# その成員に開く（入れ子は繰り返し開く）。定義域の和（_AutomaticGeneration_Super_…）は開かない
+sub rangeUnionMembers {
+	my ($subs, $id, $seen) = @_;
+	$seen ||= {};
+	return () if ($seen->{$id}++);
+	return map { isRangeUnionId($_) ? rangeUnionMembers($subs, $_, $seen) : ($_) } @{$subs->{$id} || []};
 }
 
 # 属性 [$id]（# を外したもの）が、表で定義されているか。クラスの ID は属性ではない
