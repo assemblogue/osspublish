@@ -746,7 +746,7 @@ sub parseProperty {
 				$prop->{'domain'} = $cls->{'@id'};
 			}
 			else {
-				# 和の名前は、定義域を作った属性の id とオントロジーの id（]O の行の id）から作る——列の位置（generateId）で付けると、
+				# 和の名前は、定義域を作った属性の id とオントロジーの id（]O の行の id）から作る——列の位置で付けると、
 				# 別の属性の和や別の表の和が同じ名前になり、読み手が1つのクラスに合わせて定義域を誤る（assemblogue/plrDart#746 の続きの調べ）
 				addToUnionClass($prop, 'domain', generateDomainId($prop->{'@id'}), $cls->{'@id'});
 			}
@@ -1014,16 +1014,23 @@ sub parsePropertyIdParams {
 }
 
 
-#  自動生成クラス名: idとカラム位置で特定
-sub generateId {
-	my ($id, $postwd) = @_;
+#  値域の和の自動生成クラス名: オントロジーの id（]O の行の id）と、値域を持つ属性の id で特定する（定義域の和の
+#  generateDomainId と同じ決め方）。列の位置では付けない——同じ属性の値域を別の列に書くと和が2つでき、表の並べ方で
+#  名前が変わる。名前の頭（_AutomaticGeneration_）と尾（_SelectorClass）は、読み手（plrDart の isGeneratedSelector）が
+#  見分けに使うので変えない
+sub generateRangeId {
+	my ($propId) = @_;
 
-	$acc = sprintf("%010d", $autoClassCount);
-	$atcls = $id . '_' . $acc . $postwd;
-	$atcls =~ s/^#//;
-	$atcls = '_AutomaticGeneration_' . $atcls;
+	return '_AutomaticGeneration_' . idPart(ontologyId()) . '_' . idPart($propId) . '_SelectorClass';
+}
 
-	return $atcls;
+#  自動生成クラス名に入れる id：頭の # を外し、英数字と _ 以外の文字を _ にする
+sub idPart {
+	my ($id) = @_;
+
+	$id =~ s/^#//;
+	$id =~ s/[^A-Za-z0-9_]/_/g;
+	return $id;
 }
 
 #  定義域の和の自動生成クラス名: オントロジーの id（]O の行の id）と、定義域を作った属性の id で特定する。
@@ -1031,13 +1038,7 @@ sub generateId {
 sub generateDomainId {
 	my ($propId) = @_;
 
-	my $p = $propId;
-	$p =~ s/^#//;
-	$p =~ s/[^A-Za-z0-9_]/_/g;
-	my $o = ontologyId();
-	$o =~ s/[^A-Za-z0-9_]/_/g;
-
-	return '_AutomaticGeneration_Super_' . $o . '_' . $p;
+	return '_AutomaticGeneration_Super_' . idPart(ontologyId()) . '_' . idPart($propId);
 }
 
 #  オントロジーの id：]O の行の id のうち、最初の空でないもの（outputOntology が '@id' に書くものと同じ）
@@ -1100,8 +1101,8 @@ sub setRangeClass {
 			#	return;
 			#}
 
-			#  自動生成クラス名: プロパティ名とカラム位置で特定。値域は、いまの値域と追加するクラスの和（定義域と同じ addToUnionClass）
-			addToUnionClass($prop, 'range', generateId($prop->{'@id'}, '_SelectorClass'), "#$cls_id");
+			#  自動生成クラス名: オントロジーの id とプロパティ名で特定（generateRangeId）。値域は、いまの値域と追加するクラスの和（定義域と同じ addToUnionClass）
+			addToUnionClass($prop, 'range', generateRangeId($prop->{'@id'}), "#$cls_id");
 			$prop->{'@type'} = "ObjectProperty";
 			return;
 		}
