@@ -4,7 +4,7 @@ use IPC::Open2;
 use POSIX ':sys_wait_h';
 use File::Temp qw/tempdir/;
 use JSON::Parse 'json_file_to_perl';
-use Test::More tests => 100;
+use Test::More tests => 107;
 
 sub run_command {
 	my $command = shift;
@@ -578,6 +578,48 @@ like(errorText('plrTest_spec_onto4_on_class'), qr/`\| kind4' must be written und
 		my @refs = grep { !exists $_->{'@type'} } @{$byId{$c}->{'subClassOf'}};
 		is_deeply(\@refs, [{'@id' => $super}], "plain super: $c refers to the super class by a plain {\"\@id\"}");
 	}
+}
+
+{
+	# 定義域に2つ以上のクラスを書いたら、定義域はそれらのクラスの和（共通の上位にしない。橋田さんの決め 11/28）。
+	# 和は自動生成クラスで表し、書いたクラスをその下位にする。一方が他方の下位なら、定義域は上位のクラス
+	run_command('cto.pl', <<~'EOD', $dir, 'plrTest_domainUnion');
+	"]O Family ja:家族;Family",\オントロジー,,,
+	"Top ja:上;Top",,,,
+	,"A ja:甲;A",name ja:名前;name,string,
+	,"B ja:乙;B",name,string,
+	,"D ja:丁;D",age ja:年齢;age,integer,
+	,,"E ja:戊;E",age,integer
+	EOD
+	my $p = json_file_to_perl("$dir/plrTest_domainUnion.jsonld");
+	my %byId = map { $_->{'@id'} => $_ } @{$p->{'defines'}};
+	my $union = $byId{'#name'}->{'domain'};
+	like($union, qr/^#_AutomaticGeneration_Super_/, 'domain union: the domain is a generated class, not the common super class Top');
+	for my $c ('#A', '#B') {
+		ok((grep { !exists $_->{'@type'} && $_->{'@id'} eq $union } @{$byId{$c}->{'subClassOf'}}),
+		   "domain union: $c is a subclass of the generated class");
+	}
+	is($byId{'#age'}->{'domain'}, '#D', 'domain union: a class and its subclass give the super class itself');
+}
+
+{
+	# 定義域の和のクラスの名前は、]O の行の id（オントロジーの id）と属性の id から作る。cto.pl の第1引数からは作らない
+	# （osspublish のサーバは一時ファイルのパスを渡すので、第1引数は変換のたびに変わりうる）
+	my $sheet = <<~'EOD';
+	"]O ENT ja:エンタープライズ;Enterprise",\オントロジー,,,
+	"A ja:甲;A",name ja:名前;name,string,,
+	"B ja:乙;B",name,string,,
+	EOD
+	my @domains;
+	for my $prefix ('plrTest_domainName1', 'plrTest_domainName2') {
+		run_command('cto.pl', $sheet, $dir, $prefix);
+		my $p = json_file_to_perl("$dir/$prefix.jsonld");
+		my %byId = map { $_->{'@id'} => $_ } @{$p->{'defines'}};
+		push(@domains, $byId{'#name'}->{'domain'});
+	}
+	is($domains[0], '#_AutomaticGeneration_Super_ENT_name', 'domain union name: made of the ]O id and the property id');
+	is($domains[1], $domains[0], 'domain union name: the same sheet gives the same name whatever the first argument is');
+	unlike($domains[0], qr/plrTest/, 'domain union name: the first argument is not in the name');
 }
 
 done_testing();
