@@ -4,7 +4,7 @@ use IPC::Open2;
 use POSIX ':sys_wait_h';
 use File::Temp qw/tempdir/;
 use JSON::Parse 'json_file_to_perl';
-use Test::More tests => 105;
+use Test::More tests => 111;
 
 sub run_command {
 	my $command = shift;
@@ -572,6 +572,34 @@ like(errorText('plrTest_meta_on_class'), qr/property-level property `\| onto34' 
 	unlike($err, qr/`#_closed'/,
 	       'classValued: a choice inheriting the declaration may have properties (a choice that is a node)');
 	unlike($err, qr/`#_open'/, 'classValued: a choice without properties is not warned');
+}
+
+{
+	# 同じ属性の値域を別の列に書くと、値域の和が入れ子になる（前の和が新しい和の下位）。宣言の漏れは、属性の値域である
+	# 外側の和について、属性の名前で1度だけ知らせる。内側の和の自動生成の名前（表を書いた人は知らない）は出さない
+	my $rows = <<~'EOD';
+	"]O X ja:X;X",\オントロジー,,,,
+	"Top ja:上;Top","kind ja:種;kind","_a ja:甲;a",,,
+	,"Sub ja:下;Sub","kind","_b ja:乙;b",,
+	"Other ja:他;Other",kind,"_c ja:丙;c",,,
+	EOD
+	run_command('cto.pl', $rows, $dir, 'plrTest_class_valued_nested');
+	ok($? == 0 && -e "$dir/plrTest_class_valued_nested.jsonld", 'classValued nested: the conversion goes on with a warning');
+	my $p = json_file_to_perl("$dir/plrTest_class_valued_nested.jsonld");
+	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
+	my $outer = $d{'#kind'}->{'range'};
+	my @inner = grep { $_ ne $outer && /_SelectorClass$/ } keys(%d);
+	ok(@inner == 1 && grep({ ref($_) eq 'HASH' && ($_->{'@id'} // '') eq $outer } @{$d{$inner[0]}->{'subClassOf'}}),
+	   'classValued nested: the range of kind is a union that has another union as a subclass');
+	my $err = errorText('plrTest_class_valued_nested');
+	like($err, qr/Warning: the range of property `#kind' has only choices as subclasses \(#_a, #_b, #_c\) but is not declared `\| classValued'/,
+	     'classValued nested: the outer union is warned under the name of the property, with the choices of the inner union');
+	is(scalar(() = $err =~ /has only choices as subclasses/g), 1, 'classValued nested: warned once');
+	unlike($err, qr/_AutomaticGeneration_/, 'classValued nested: the automatic name of the inner union is not shown');
+	# 属性の行の下に宣言を書けば、外側の和の宣言になり、内側の和にも継がれて、知らせは出ない
+	run_command('cto.pl', $rows . ",,| classValued,true,,\n", $dir, 'plrTest_class_valued_nested_declared');
+	unlike(errorText('plrTest_class_valued_nested_declared'), qr/has only choices as subclasses/,
+	       'classValued nested: no warning with the declaration under the property');
 }
 
 # classValued の値が真偽値でない、値域が選択肢の和でない属性に書くと、エラー（出力を作らない）
