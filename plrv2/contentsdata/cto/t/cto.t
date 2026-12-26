@@ -4,7 +4,7 @@ use IPC::Open2;
 use POSIX ':sys_wait_h';
 use File::Temp qw/tempdir/;
 use JSON::Parse 'json_file_to_perl';
-use Test::More tests => 107;
+use Test::More tests => 126;
 
 sub run_command {
 	my $command = shift;
@@ -620,6 +620,68 @@ like(errorText('plrTest_spec_onto4_on_class'), qr/`\| kind4' must be written und
 	is($domains[0], '#_AutomaticGeneration_Super_ENT_name', 'domain union name: made of the ]O id and the property id');
 	is($domains[1], $domains[0], 'domain union name: the same sheet gives the same name whatever the first argument is');
 	unlike($domains[0], qr/plrTest/, 'domain union name: the first argument is not in the name');
+}
+
+{
+	# 系の予約属性 classValued（クラスを値にとる：値はそのクラスの下位クラス＝選択肢。plrDart の R1455。正本は系の
+	# xlsx の宣言：橋田さんの決め 12/22）。宣言が無くても真偽値で書き、宣言はしない。値域の列に選択肢を並べた属性に
+	# 書くと、その値域の和（_SelectorClass）の宣言になる。宣言の漏れと、宣言したクラスが持つ属性を知らせ、変換は続ける
+	run_command('cto.pl', <<~'EOD', $dir, 'plrTest_class_valued');
+	"]O WP ja:業務;WP",\オントロジー,,,
+	"Shop ja:店;Shop",holiday ja:休日;holiday,Weekday ja:曜日;Weekday,_Monday ja:月曜日;Monday
+	,,,_Tuesday ja:火曜日;Tuesday
+	,,,| classValued,true
+	,okButton ja:OK;OK,_ok ja:OK;OK,
+	,,_noOk ja:なし;no OK,
+	,,| classValued,true
+	,rank ja:順位;rank,_first ja:一;first,
+	,,_second ja:二;second,
+	"Level ja:段階;Level",_low ja:低;low,,
+	,_high ja:高;high,,
+	"Status ja:状態;Status",| classValued,true,
+	,note ja:注;note,string,
+	,_open ja:開;open,,
+	,_closed ja:閉;closed,reason ja:理由;reason,string
+	EOD
+	ok($? == 0 && -e "$dir/plrTest_class_valued.jsonld", 'classValued: the conversion goes on with warnings');
+	my $p = json_file_to_perl("$dir/plrTest_class_valued.jsonld");
+	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
+	ok($d{'#Weekday'}->{'#classValued'}, 'classValued on a class');
+	open(my $f, '<:encoding(UTF-8)', "$dir/plrTest_class_valued.jsonld");
+	my $raw = do { local $/; <$f> };
+	ok($raw =~ /"#classValued"\s*:\s*true/ && $raw !~ /"#classValued"\s*:\s*"/, 'classValued is written as a boolean, not a string');
+	my $union = $d{'#okButton'}->{'range'};
+	like($union, qr/^#_AutomaticGeneration_okButton_.*_SelectorClass$/, 'classValued: the range of okButton is a union of choices');
+	ok($d{$union}->{'#classValued'} && !exists($d{'#okButton'}->{'#classValued'}),
+	   'classValued on a property goes to the union of choices in its range');
+	ok(!exists($d{'#classValued'}), 'classValued is not declared');
+	my $err = errorText('plrTest_class_valued');
+	unlike($err, qr/`classValued' .*has no label/, 'classValued: a reserved property is not warned as a property without a label');
+	unlike($err, qr/`#Weekday'|`#okButton'/, 'classValued: declared classes are not warned');
+	like($err, qr/Warning: the range of property `#rank' has only choices as subclasses \(#_first, #_second\) but is not declared `\| classValued'/,
+	     'classValued: a union of choices without the declaration is warned');
+	like($err, qr/Warning: class `#Level' has only choices as subclasses \(#_low, #_high\) but is not declared/,
+	     'classValued: a class whose subclasses are all choices is warned without the declaration');
+	like($err, qr/Warning: class `#Status' is declared `\| classValued' but has properties \(#note\): its values are instances/,
+	     'classValued: a declared class with properties is warned');
+	unlike($err, qr/`#_closed'/,
+	       'classValued: a choice inheriting the declaration may have properties (a choice that is a node)');
+	unlike($err, qr/`#_open'/, 'classValued: a choice without properties is not warned');
+}
+
+# classValued の値が真偽値でない、値域が選択肢の和でない属性に書くと、エラー（出力を作らない）
+foreach my $case (
+	['plrTest_class_valued_bad', "Level ja:段階;Level,| classValued,yes,\n", 'classValued not true',
+	 qr/`\| classValued' at line 2 must be true/],
+	['plrTest_class_valued_false', "Level ja:段階;Level,| classValued,false,\n", 'classValued false',
+	 qr/`\| classValued' at line 2 must be true \(got `false'/],
+	['plrTest_class_valued_on_property', "Shop ja:店;Shop,note ja:注;note,string,\n,,| classValued,true\n", 'classValued on a property without a union of choices',
+	 qr/`\| classValued' on property `#note' at line 3: the range is not a union of choices/],
+) {
+	my ($prefix, $rows, $name, $text) = @$case;
+	run_command('cto.pl', "\"]O WP ja:業務;WP\",\\オントロジー,,,\n$rows", $dir, $prefix);
+	ok($? != 0 && !-e "$dir/$prefix.jsonld", "error: $name");
+	like(errorText($prefix), $text, "error text: $name");
 }
 
 done_testing();

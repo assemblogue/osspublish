@@ -70,6 +70,7 @@ MAIN: {
     # linkPath の道の属性も、ラベルの無い名前として数えるので、値を解いてから見る
     resolveClassPropertyValues();
     checkLabels();
+    checkClassValued();
     outputOntology($ARGV[0], $ARGV[1]);
 }
 
@@ -111,11 +112,13 @@ sub checkReservedWord {
 # linkPath は属性の道（resolveLinkPath。plrDart の追記R971）、aiPrompt は言語ごとの文字列
 # （langValueOf。plrDart の追記d60）、bgColor（ノードの塗りの色 #RRGGBB）・shape（ノードの形 rect・round・ellipse）は
 # 文字列（セマンティックエディタがクラスのノードを描く形。plrDart の決め d215）、externalSource は
-# 文字列（その型を検索する外の問い合わせ先の名前。接続の情報は知識グラフに置かない。plrDart の追記d199）
+# 文字列（その型を検索する外の問い合わせ先の名前。接続の情報は知識グラフに置かない。plrDart の追記d199）、
+# classValued（クラスを値にとる。値はそのクラスの下位クラス＝選択肢）は真（true だけを書ける）（plrDart の R1455。正本は系の
+# xlsx の宣言：橋田さんの決め 12/22。checkClassValued が宣言の漏れと属性とのぶつかりを知らせる）
 sub isReservedProperty {
     my ($id) = @_;
     # 予約属性
-    my @rsvprop = ("builtInFunction", "linkPath", "aiPrompt", "bgColor", "shape", "externalSource");
+    my @rsvprop = ("builtInFunction", "linkPath", "aiPrompt", "bgColor", "shape", "externalSource", "classValued");
 
     return scalar(grep { $_ eq $id } @rsvprop);
 }
@@ -482,6 +485,21 @@ sub resolveClassPropertyValues {
 			next;
 		}
 
+		# classValued の値は true だけ（宣言が無いことは書かないことで表す。false で上位の宣言を切る読みを
+		# 生まないため：R1456・semed の照らし 12/22 の S2）
+		die("Error: `| classValued' at line $line must be true (got `$val'; leave it out for no declaration)\n")
+			if ($propId eq "classValued" && $val !~ /^true$/i);
+
+		# classValued を属性に書いたら、その属性の値域の和（値域の列に選択肢を並べると setRangeClass が作る
+		# _AutomaticGeneration_…_SelectorClass。表に行が無い）の宣言にする（plrDart の R1455）
+		if ($propId eq "classValued" && !isClassDeclaration($cls)) {
+			my $range = $cls->{'range'} // '';
+			die("Error: `| classValued' on property `$cls->{'@id'}' at line $line: the range is not a union of"
+				. " choices (write it on the range class)\n")
+				unless ($range =~ /^#_AutomaticGeneration_.*_SelectorClass$/ && $typeMap{$range});
+			$cls = $typeMap{$range};
+		}
+
 		if (isReservedProperty($propId) && !isDefinedProperty($propId)) {
 			die("Error: class-level property `| $propId' on a property at line $line\n")
 				unless (isClassDeclaration($cls));
@@ -617,7 +635,82 @@ sub reservedPropertyValue {
 		die("Error: `| shape' at line $line must be rect, round or ellipse (got `$val')\n")
 			unless ($val =~ /^(rect|round|ellipse)$/);
 	}
+	return JSON::true if ($propId eq "classValued");
 	return $val;
+}
+
+# クラスを値にとる（classValued）の確かめ（plrDart の R1455。宣言の正本は系の xlsx：橋田さんの決め 12/22）。
+# 変換は続け、次の2つを知らせる：
+# (i) 直下の下位クラスがすべて選択肢の値（id が _ で始まる。和の自動生成クラスを除く）なのに、classValued の
+#     宣言が無い（上位からの受け継ぎを含む）クラス。値域の列に選択肢を並べてできる和（_SelectorClass）も含む
+# (ii) classValued の宣言をそのクラス自身に書いたのに、自身が属性（限定か定義域）を持つクラス。
+#     そのクラスの値はインスタンスになる。宣言を上位から受け継いだ下位が属性を持つのは正しい形（ノードになる
+#     選択肢。R1455 の (イ)：「その他」に内容の属性を置く、trip の Leg の下の Move など）なので知らせない
+# 上位・下位は表の中の subClassOf だけで見る
+sub checkClassValued {
+	my (%subs, %propsOf, %rangeOf);
+	foreach my $t (@types) {
+		if (($t->{'@type'} // '') eq 'Class') {
+			foreach my $s (@{$t->{'subClassOf'} || []}) {
+				next unless (ref($s) eq 'HASH');
+				if (($s->{'@type'} // '') eq 'Restriction') {
+					push(@{$propsOf{$t->{'@id'}}}, $s->{'onProperty'}) if ($s->{'onProperty'});
+				} elsif ($s->{'@id'}) {
+					push(@{$subs{$s->{'@id'}}}, $t->{'@id'});
+				}
+			}
+		} else {
+			push(@{$rangeOf{$t->{'range'}}}, $t->{'@id'}) if ($t->{'range'} && !ref($t->{'range'}));
+		}
+	}
+	# 定義域：クラスそのものか、定義域の和（成員はその下位）
+	foreach my $t (@types) {
+		next if (($t->{'@type'} // '') eq 'Class');
+		my $d = $t->{'domain'};
+		next unless (defined($d) && !ref($d));
+		my @members = ($d =~ /^#_AutomaticGeneration_/) ? @{$subs{$d} || []} : ($d);
+		push(@{$propsOf{$_}}, $t->{'@id'}) foreach (@members);
+	}
+	my @warnings;
+	foreach my $t (@types) {
+		next unless (($t->{'@type'} // '') eq 'Class');
+		my $id = $t->{'@id'};
+		my $declaredOn = classValuedDeclaredOn($id);
+		my @s = @{$subs{$id} || []};
+		my $name = ($id =~ /_SelectorClass$/ && $rangeOf{$id})
+			? "the range of property " . join(', ', map { "`$_'" } @{$rangeOf{$id}})
+			: "class `$id'";
+		if (@s && !$declaredOn && !grep { !/^#_/ || /^#_AutomaticGeneration_/ } @s) {
+			push(@warnings, "Warning: $name has only choices as subclasses (" . join(', ', @s)
+				. ") but is not declared `| classValued'\n");
+		}
+		my %seen;
+		my @props = grep { !$seen{$_}++ } @{$propsOf{$id} || []};
+		if ($declaredOn eq $id && @props) {
+			push(@warnings, "Warning: $name is declared `| classValued'"
+				. " but has properties (" . join(', ', @props) . "): its values are instances\n");
+		}
+	}
+	print STDERR encode_utf8(join('', @warnings));
+}
+
+# クラス [$id] に classValued の真が書いてあれば、そのクラス。無ければ、上位（表の subClassOf）をたどって
+# 最初に見つかった真のクラス。どこにも無ければ空
+sub classValuedDeclaredOn {
+	my ($id) = @_;
+	my %seen;
+	my @queue = ($id);
+	while (@queue) {
+		my $c = shift(@queue);
+		next if ($seen{$c}++);
+		my $cls = $typeMap{$c} or next;
+		my $v = $cls->{'#classValued'};
+		return $c if (defined($v) && JSON::is_bool($v) && $v);
+		foreach my $s (@{$cls->{'subClassOf'} || []}) {
+			push(@queue, $s->{'@id'}) if (ref($s) eq 'HASH' && $s->{'@id'} && !$s->{'@type'});
+		}
+	}
+	return '';
 }
 
 # 属性 [$id]（# を外したもの）が、表で定義されているか。クラスの ID は属性ではない
