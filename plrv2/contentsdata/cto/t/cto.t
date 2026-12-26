@@ -4,7 +4,7 @@ use IPC::Open2;
 use POSIX ':sys_wait_h';
 use File::Temp qw/tempdir/;
 use JSON::Parse 'json_file_to_perl';
-use Test::More tests => 100;
+use Test::More tests => 108;
 
 sub run_command {
 	my $command = shift;
@@ -460,6 +460,13 @@ like(errorText('plrTest_meta_no_class'), qr/`\| onto34' must be written under a 
 	'error text: onto34 on a property without a class');
 like(errorText('plrTest_spec_after_range_class'), qr/`\| onto34' must be written under a property of a class at line 8/,
 	'error text: onto34 after a range class on the same row');
+# 同じ行で値域のクラスの後に書いたときは、直近の宣言が値域のクラスであることと、直し方（次の行の、値域のクラスと
+# 同じ列に書く）も言う。ほかの場合（クラスに直に書く・クラスの無い属性に書く）には言わない
+like(errorText('plrTest_spec_after_range_class'),
+	qr/at line 8 \(it follows class `Rule', the range of property `order', .*put `\| onto34' on the next row, in the column of `Rule'\)/,
+	'error text: onto34 after a range class on the same row tells where to write it');
+unlike(errorText('plrTest_meta_on_class'), qr/next row/, 'error text: onto34 on a class has no such hint');
+unlike(errorText('plrTest_meta_no_class'), qr/next row/, 'error text: onto34 on a property without a class has no such hint');
 like(errorText('plrTest_spec_on_builtin_class'), qr/`\| onto34' must be written under a property of a class at line 8/,
 	'error text: onto34 on a built-in class');
 like(errorText('plrTest_spec_on_builtin_property'), qr/`\| onto34' on a property of built-in class `Channel' at line 8/,
@@ -529,12 +536,33 @@ like(errorText('plrTest_spec_onto4_on_class'), qr/`\| kind4' must be written und
 	EOD
 	my $p = json_file_to_perl("$dir/plrTest_onto34_without_domain.jsonld");
 	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
-	# 値の形（文字列か {"@id"}）は、表の onto34 に値域が無いので、この試験では問わない（plrDart の読み手はどちらも読む）
-	my $v = restrictionOf($d{'#Workplace'}, '#rule')->{'#onto34'};
-	$v = $v->{'@id'} if (ref($v) eq 'HASH');
-	is(defined($v) ? $v =~ s/^#//r : undef, '_onto340',
-		 'onto34 defined in the sheet without a domain: written to the restriction of the class');
+	# 表の onto34 に値域が無くても、値はクラスの形なので {"@id"} で書く（値域つきで定義した表・表に無いときと同じ形）
+	is_deeply(restrictionOf($d{'#Workplace'}, '#rule')->{'#onto34'}, {'@id' => '#_onto340'},
+		 'onto34 defined in the sheet without a domain: written to the restriction of the class, as {"@id"}');
 	ok(!exists($d{'#rule'}->{'#onto34'}), 'onto34 defined in the sheet without a domain: not written to the property');
+	# 値のクラスは表に定義が無いので、ラベルの無いクラスとして知らせる。属性 onto34 は表で定義したので知らせない
+	my $err = errorText('plrTest_onto34_without_domain');
+	like($err, qr/Warning: class `_onto340' .*has no label/, 'onto34 defined in the sheet without a range: the value not in the sheet is warned');
+	unlike($err, qr/Warning: property `onto34'/, 'onto34 defined in the sheet without a range: the property is not warned');
+}
+
+{
+	# 表で定義した、値域の無い属性の値は、形で決める（表に無い属性と同じ）：クラスの形なら {"@id"}、ほかは文字列。
+	# 値域のある属性は、値域で決める（前と同じ）
+	run_command('cto.pl', <<~'EOD', $dir, 'plrTest_value_without_range');
+	"]O W ja:作業場;W",\オントロジー,,,
+	"Workplace ja:作業場;Workplace",| mark,_red,
+	,| note,memo,
+	,| size,12,
+	"Meta ja:メタ;Meta","mark ja:印;mark",,,
+	,"note ja:注;note",,,
+	,"size ja:大きさ;size",integer,,
+	EOD
+	my $p = json_file_to_perl("$dir/plrTest_value_without_range.jsonld");
+	my %d = map { ($_->{'@id'} => $_) } @{$p->{'defines'}};
+	is_deeply($d{'#Workplace'}->{'#mark'}, {'@id' => '#_red'}, 'a property without a range: a value shaped as a class is {"@id"}');
+	is($d{'#Workplace'}->{'#note'}, 'memo', 'a property without a range: another value is a string');
+	is($d{'#Workplace'}->{'#size'}, 12, 'a property with a range: the value follows the range');
 }
 
 {
